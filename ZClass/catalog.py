@@ -1,5 +1,6 @@
 """Category catalog: assemble step classes into interactive categories."""
 from .model import Category, Step
+from .steps.auxiliary import AuxiliarySteps
 from .steps.disk import DiskSteps
 from .steps.system import SystemSteps
 from .steps.update import UpdateSteps
@@ -31,6 +32,13 @@ class Catalog:
             Category("User Settings", [
                 Step("Set Root Password", UserSteps.root_password),
                 Step("Create User & Finish (Reboot)", UserSteps.create_user),
+            ]),
+            Category("Auxiliary Tools", [
+                Step("Auto Repair Boot (initramfs + bootloader)", AuxiliarySteps.repair_boot),
+                Step("Change Password", AuxiliarySteps.change_password),
+            ], warning=[
+                "⚠️ Operates on the installed system mounted at /mnt (live ISO environment)",
+                "⚠️ If /mnt is not mounted, the step will try to mount ROOT/EFI by label or ask you to choose",
             ]),
             Category("Update ArchInstall", [
                 Step("Update ArchInstall", UpdateSteps.update_archinstall),

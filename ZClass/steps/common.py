@@ -1,5 +1,8 @@
 """Shared interactive helpers for installer steps."""
+import re
+
 from ..picker import Picker
+from ..shell import Shell
 from ..status import Status
 
 
@@ -35,3 +38,37 @@ def cancelled(title):
 
     Status.set(f"↩️  Cancelled: {title}")
     return CANCELLED
+
+
+def configure_mkinitcpio_btrfs(mnt):
+    """Ensure the target mkinitcpio.conf loads btrfs, removing duplicate MODULES lines."""
+    path = mnt + "/etc/mkinitcpio.conf"
+    content = Shell.read_file(path)
+    if not content:
+        return False, "mkinitcpio.conf not found"
+    lines = content.splitlines()
+    output = []
+    found = False
+    for line in lines:
+        match = re.match(r"^MODULES=\((.*)\)\s*$", line)
+        if match:
+            if found:
+                continue
+            found = True
+            modules = match.group(1).split()
+            if "btrfs" not in modules:
+                modules.insert(0, "btrfs")
+            output.append(f"MODULES=({' '.join(modules)})")
+        else:
+            output.append(line)
+    if not found:
+        output.append("MODULES=(btrfs)")
+    try:
+        Shell.write_file(path, "\n".join(output) + "\n")
+    except OSError as exc:
+        return False, str(exc)[:60]
+    check = Shell.read_file(path)
+    modules_lines = re.findall(r"^MODULES=\(.*\)\s*$", check, re.MULTILINE)
+    if len(modules_lines) != 1 or "btrfs" not in modules_lines[0]:
+        return False, "failed to configure MODULES=(btrfs)"
+    return True

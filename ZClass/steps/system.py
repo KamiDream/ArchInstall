@@ -9,7 +9,7 @@ from ..shell import Shell
 from ..status import Status
 from ..taskview import TaskView
 from ..state import MNT, InstallState
-from .common import fail
+from .common import configure_mkinitcpio_btrfs, fail
 
 MIRRORS = """## China Arch Linux Mirrors (direct write, no network request)
 ## pacman will try servers in order; failed ones are skipped automatically
@@ -140,6 +140,25 @@ class SystemSteps:
             except OSError as exc:
                 return False, str(exc)[:60]
 
+        def configure_mkinitcpio():
+            return configure_mkinitcpio_btrfs(MNT)
+
+        def regenerate_initramfs():
+            return Shell.quiet(f"arch-chroot {_q(MNT)} mkinitcpio -P")
+
+        def verify_boot_files():
+            files = ("/boot/vmlinuz-linux-zen", "/boot/initramfs-linux-zen.img",
+                     "/boot/vmlinuz-linux-lts", "/boot/initramfs-linux-lts.img")
+            missing = [name for name in files if not os.path.exists(MNT + name)]
+            if missing:
+                return False, "missing: " + ", ".join(os.path.basename(p) for p in missing)
+            for name in ("/boot/initramfs-linux-zen.img", "/boot/initramfs-linux-lts.img"):
+                if not Shell.ok(
+                        f"arch-chroot {_q(MNT)} lsinitcpio {_q(name)} 2>/dev/null "
+                        "| grep -q btrfs"):
+                    return False, f"{os.path.basename(name)} lacks btrfs module"
+            return True
+
         ok = TaskView.run("System Setup · Install Base System", [
             ("Write domestic mirrors (12)", write_mirrors),
             ("Enable ParallelDownloads = 5",
@@ -148,6 +167,9 @@ class SystemSteps:
             (f"pacstrap base system ({bootloader})", pacstrap),
             ("Copy mirrorlist to target", copy_mirrors),
             ("Enable ParallelDownloads in target", parallel_target),
+            ("Configure mkinitcpio (btrfs)", configure_mkinitcpio),
+            ("Regenerate initramfs (mkinitcpio -P)", regenerate_initramfs),
+            ("Verify kernel, initramfs and btrfs module", verify_boot_files),
             ("Generate fstab", write_fstab),
             ("Write vconsole.conf keymap", write_vconsole),
             ("Set timezone Asia/Shanghai", set_timezone),
@@ -281,33 +303,10 @@ class SystemSteps:
             return fail("Prerequisite", ["Run 'Select Disk, Firmware & Bootloader' first"])
 
         def initramfs():
-            return Shell.parallel([
-                ("linux-zen", f"arch-chroot {_q(MNT)} mkinitcpio -p linux-zen"),
-                ("linux-lts", f"arch-chroot {_q(MNT)} mkinitcpio -p linux-lts"),
-            ])
+            return Shell.quiet(f"arch-chroot {_q(MNT)} mkinitcpio -P")
 
         def configure_mkinitcpio():
-            path = MNT + "/etc/mkinitcpio.conf"
-            content = Shell.read_file(path)
-            if not content:
-                return False, "mkinitcpio.conf not found"
-            match = re.search(r"^#?\s*MODULES=\((.*?)\)\s*$", content, re.MULTILINE)
-            modules = match.group(1).split() if match else []
-            if "btrfs" not in modules:
-                modules.insert(0, "btrfs")
-            new_line = f"MODULES=({' '.join(modules)})"
-            if match:
-                content = re.sub(r"^#?\s*MODULES=\(.*?\)\s*$", new_line,
-                                 content, count=1, flags=re.MULTILINE)
-            else:
-                content = content.rstrip("\n") + "\n" + new_line + "\n"
-            try:
-                Shell.write_file(path, content)
-            except OSError as exc:
-                return False, str(exc)[:60]
-            if "MODULES=(btrfs" not in Shell.read_file(path):
-                return False, "failed to configure MODULES=(btrfs)"
-            return True
+            return configure_mkinitcpio_btrfs(MNT)
 
         def verify_boot_files():
             files = ("/boot/vmlinuz-linux-zen", "/boot/initramfs-linux-zen.img",
@@ -315,6 +314,11 @@ class SystemSteps:
             missing = [name for name in files if not os.path.exists(MNT + name)]
             if missing:
                 return False, "missing: " + ", ".join(os.path.basename(p) for p in missing)
+            for name in ("/boot/initramfs-linux-zen.img", "/boot/initramfs-linux-lts.img"):
+                if not Shell.ok(
+                        f"arch-chroot {_q(MNT)} lsinitcpio {_q(name)} 2>/dev/null "
+                        "| grep -q btrfs"):
+                    return False, f"{os.path.basename(name)} lacks btrfs module"
             return True
 
         ok = TaskView.run("System Setup · Enable Services", [
@@ -329,8 +333,8 @@ class SystemSteps:
                  f"arch-chroot {_q(MNT)} systemctl --global enable pipewire "
                  "pipewire-pulse wireplumber 2>/dev/null || true")),
             ("Configure mkinitcpio (btrfs)", configure_mkinitcpio),
-            ("Regenerate initramfs (zen + lts, parallel)", initramfs),
-            ("Verify kernel and initramfs files", verify_boot_files),
+            ("Regenerate initramfs (mkinitcpio -P)", initramfs),
+            ("Verify kernel, initramfs and btrfs module", verify_boot_files),
             ("Enable sudo for wheel group",
              lambda: Shell.quiet(
                  f"arch-chroot {_q(MNT)} sed -i "

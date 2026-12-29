@@ -51,8 +51,8 @@ python3 archinstall.py
 > - 破坏性操作默认选中「否 / No」，需要明确选择「是 / Yes」才会继续。
 >   Destructive operations default to **No** and require explicitly choosing **Yes**.
 
-建议按分类顺序执行：**磁盘安装 → 系统配置 → 用户设置**；需要更新脚本本体时，可使用 **更新 ArchInstall** 分类。
-Suggested order: **Disk Setup → System Setup → User Settings**; use **Update ArchInstall** to update the script itself.
+建议按分类顺序执行：**磁盘安装 → 系统配置 → 用户设置**；遇到引导问题时可使用 **辅助工具** 中的自动修复，需要更新脚本本体时，可使用 **更新 ArchInstall** 分类。
+Suggested order: **Disk Setup → System Setup → User Settings**; use **Auxiliary Tools** to repair boot or change passwords, and **Update ArchInstall** to update the script itself.
 
 ---
 
@@ -194,6 +194,27 @@ Suggested order: **Disk Setup → System Setup → User Settings**; use **Update
 | 👤 创建用户 / Create user | 可选跳过；`useradd -m -G wheel -s /bin/bash <user>`，两次掩码输入设置密码 |
 | ✅ 完成提示 / Completion | 显示安装完成信息与分区摘要 |
 | 🔄 重启 / Reboot | 可选择立即重启（3 秒后 `reboot`）或稍后手动重启 |
+
+### 🛠️ 辅助工具 / Auxiliary Tools
+
+实现见 `ZClass/steps/auxiliary.py`。用于修复已安装的系统，运行于 Live ISO 环境，目标系统位于 `/mnt`。如果 `/mnt` 未挂载，会优先按 `ROOT` / `EFI` 标签自动挂载，否则让你选择对应分区。
+
+#### Step 1: 引导自动修复 / Auto Repair Boot (initramfs + bootloader)
+
+| 操作 / Action | 说明 / Description |
+| --- | --- |
+| 🔧 确保引导包 / Ensure packages | 检查并根据需要安装 `grub`、`efibootmgr` |
+| 🧩 修复 mkinitcpio / Configure mkinitcpio | 确保 `MODULES` 包含 `btrfs`，保留已有模块 |
+| 🔄 重建 initramfs / Regenerate initramfs | 在目标系统执行 `mkinitcpio -P`，并校验 `vmlinuz-*` 与 `initramfs-*.img` |
+| 🚀 修复 systemd-boot | 自动检测或让你选择；执行 `bootctl install/update`，重建 `loader/entries`（`root=UUID=... rootfstype=btrfs rootflags=subvol=@`）并校验 |
+| 🚀 修复 GRUB | 自动检测或让你选择；写入 `GRUB_CMDLINE_LINUX="rootfstype=btrfs rootflags=subvol=@"`，执行 `grub-install`、`grub-mkconfig` 并校验 `grub.cfg` |
+
+#### Step 2: 修改密码 / Change Password
+
+| 操作 / Action | 说明 / Description |
+| --- | --- |
+| 👤 选择用户 / Select user | 列出目标系统的 `root` 与普通用户 |
+| 🔐 设置新密码 / Set new password | 两次掩码输入，通过 `arch-chroot /mnt chpasswd` 修改密码 |
 
 ### 🔄 更新 ArchInstall / Update ArchInstall
 
