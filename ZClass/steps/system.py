@@ -1,4 +1,5 @@
 """System setup steps: base install, hostname, bootloader and services."""
+import os
 import re
 import shlex
 
@@ -186,15 +187,15 @@ class SystemSteps:
             return fail("Prerequisite", [
                 f"{MNT} is not mounted — complete 'Install & Partition' first"])
 
-        root_partuuid = _uuid(st.root_part, "PARTUUID")
-        if not root_partuuid:
-            return fail("Bootloader", ["Cannot read root partition PARTUUID"])
+        root_uuid = _uuid(st.root_part)
+        if not root_uuid:
+            return fail("Bootloader", ["Cannot read root partition UUID"])
 
         if st.bootloader == "systemd-boot":
             def write_entries():
                 try:
                     entries = MNT + "/boot/loader/entries"
-                    options = (f"root=PARTUUID={root_partuuid} rw "
+                    options = (f"root=UUID={root_uuid} rw "
                                "rootfstype=btrfs rootflags=subvol=@")
                     Shell.write_file(
                         entries + "/arch-zen.conf",
@@ -234,10 +235,38 @@ class SystemSteps:
         else:
             install_cmd = (f"arch-chroot {_q(MNT)} grub-install --target=i386-pc "
                            f"{_q(disk_dev)}")
+
+        def configure_grub():
+            path = MNT + "/etc/default/grub"
+            content = Shell.read_file(path)
+            if not content:
+                return False, "/etc/default/grub not found"
+            line = 'GRUB_CMDLINE_LINUX="rootfstype=btrfs rootflags=subvol=@"'
+            if re.search(r"^GRUB_CMDLINE_LINUX=", content, re.MULTILINE):
+                content = re.sub(r"^GRUB_CMDLINE_LINUX=.*$", line, content,
+                                 flags=re.MULTILINE)
+            else:
+                content = content.rstrip("\n") + "\n" + line + "\n"
+            try:
+                Shell.write_file(path, content)
+            except OSError as exc:
+                return False, str(exc)[:60]
+            return True
+
+        def verify_grub_cfg():
+            content = Shell.read_file(MNT + "/boot/grub/grub.cfg")
+            if "root=" not in content:
+                return False, "grub.cfg missing root= kernel option"
+            if "subvol=@" not in content:
+                return False, "grub.cfg missing rootflags=subvol=@"
+            return True
+
         ok = TaskView.run("System Setup · Install GRUB", [
             ("grub-install", lambda: Shell.quiet(install_cmd)),
+            ("Configure GRUB cmdline (btrfs subvol=@)", configure_grub),
             ("grub-mkconfig", lambda: Shell.quiet(
                 f"arch-chroot {_q(MNT)} grub-mkconfig -o /boot/grub/grub.cfg")),
+            ("Verify grub.cfg", verify_grub_cfg),
         ])
         Status.set("✅ GRUB installed" if ok else "❌ GRUB installation failed")
         return ok
@@ -257,6 +286,37 @@ class SystemSteps:
                 ("linux-lts", f"arch-chroot {_q(MNT)} mkinitcpio -p linux-lts"),
             ])
 
+        def configure_mkinitcpio():
+            path = MNT + "/etc/mkinitcpio.conf"
+            content = Shell.read_file(path)
+            if not content:
+                return False, "mkinitcpio.conf not found"
+            match = re.search(r"^#?\s*MODULES=\((.*?)\)\s*$", content, re.MULTILINE)
+            modules = match.group(1).split() if match else []
+            if "btrfs" not in modules:
+                modules.insert(0, "btrfs")
+            new_line = f"MODULES=({' '.join(modules)})"
+            if match:
+                content = re.sub(r"^#?\s*MODULES=\(.*?\)\s*$", new_line,
+                                 content, count=1, flags=re.MULTILINE)
+            else:
+                content = content.rstrip("\n") + "\n" + new_line + "\n"
+            try:
+                Shell.write_file(path, content)
+            except OSError as exc:
+                return False, str(exc)[:60]
+            if "MODULES=(btrfs" not in Shell.read_file(path):
+                return False, "failed to configure MODULES=(btrfs)"
+            return True
+
+        def verify_boot_files():
+            files = ("/boot/vmlinuz-linux-zen", "/boot/initramfs-linux-zen.img",
+                     "/boot/vmlinuz-linux-lts", "/boot/initramfs-linux-lts.img")
+            missing = [name for name in files if not os.path.exists(MNT + name)]
+            if missing:
+                return False, "missing: " + ", ".join(os.path.basename(p) for p in missing)
+            return True
+
         ok = TaskView.run("System Setup · Enable Services", [
             ("Enable NetworkManager",
              lambda: Shell.quiet(f"arch-chroot {_q(MNT)} systemctl enable NetworkManager")),
@@ -268,11 +328,9 @@ class SystemSteps:
              lambda: Shell.quiet(
                  f"arch-chroot {_q(MNT)} systemctl --global enable pipewire "
                  "pipewire-pulse wireplumber 2>/dev/null || true")),
-            ("Configure mkinitcpio (btrfs)",
-             lambda: Shell.quiet(
-                 f"arch-chroot {_q(MNT)} sed -i 's/^#\\?MODULES=()/MODULES=(btrfs)/' "
-                 "/etc/mkinitcpio.conf")),
+            ("Configure mkinitcpio (btrfs)", configure_mkinitcpio),
             ("Regenerate initramfs (zen + lts, parallel)", initramfs),
+            ("Verify kernel and initramfs files", verify_boot_files),
             ("Enable sudo for wheel group",
              lambda: Shell.quiet(
                  f"arch-chroot {_q(MNT)} sed -i "

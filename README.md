@@ -165,8 +165,8 @@ Suggested order: **Disk Setup → System Setup → User Settings**; use **Update
 
 | 操作 / Action | 说明 / Description |
 | --- | --- |
-| 🚀 systemd-boot | `bootctl install`，写入 Zen 默认、LTS 备用的启动项（含 `root=PARTUUID=... rootflags=subvol=@`）与 `loader.conf` |
-| 🚀 GRUB | UEFI：`grub-install --target=x86_64-efi`；BIOS：`grub-install --target=i386-pc`；随后 `grub-mkconfig` |
+| 🚀 systemd-boot | `bootctl install`，写入 Zen 默认、LTS 备用的启动项（含 `root=UUID=... rootfstype=btrfs rootflags=subvol=@`）与 `loader.conf` |
+| 🚀 GRUB | UEFI：`grub-install --target=x86_64-efi`；BIOS：`grub-install --target=i386-pc`；写入 `GRUB_CMDLINE_LINUX="rootfstype=btrfs rootflags=subvol=@"` 后执行 `grub-mkconfig` 并校验 `root=` |
 
 #### Step 6: 启用系统服务 / Enable Services (initramfs + sudo)
 
@@ -174,7 +174,7 @@ Suggested order: **Disk Setup → System Setup → User Settings**; use **Update
 | --- | --- |
 | 🌐 启用服务 / Enable services | `NetworkManager`、`bluetooth`、`cups` |
 | 🔊 音频服务 / Audio | `systemctl --global enable pipewire pipewire-pulse wireplumber` |
-| 🧩 mkinitcpio | 设置 `MODULES=(btrfs)`，并行重建 `linux-zen` 与 `linux-lts` 的 initramfs |
+| 🧩 mkinitcpio | 将 `btrfs` 写入 `MODULES=(btrfs)`（保留已有模块），并行重建 `linux-zen` 与 `linux-lts` 的 initramfs，并校验内核与 initramfs 文件存在 |
 | 🔓 sudo | 为 `wheel` 组启用 sudo |
 
 ### 👤 用户设置 / User Settings
