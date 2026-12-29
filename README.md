@@ -33,6 +33,25 @@
 
 ## 🚀 使用方法 / Usage
 
+### 自定义 ISO（免准备）/ Custom ISO (zero setup)
+
+在自己的 Arch Linux 主机上构建一个内置本项目的 Live ISO：
+
+```bash
+sudo ./build-iso.sh
+# 生成 out-iso/archinstall-*.iso
+```
+
+脚本会自动安装 `archiso`（如未安装）、把当前项目打包进 `/root/ArchInstall`、安装 `python` / `git` / `reflector` / `gptfdisk` 等依赖，并配置 tty1 登录后自动启动 ArchInstall。之后只需启动生成的 ISO，无需再手动 reflector / pacman -Sy / git clone。
+
+启动后如果退出安装器，也可以在 shell 中直接运行：
+
+```bash
+archinstall
+```
+
+### 手动运行 / Manual
+
 ```bash
 # 在 Arch Linux 安装 ISO 环境中：
 git clone https://github.com/kamidream/ArchInstall.git
@@ -63,6 +82,7 @@ Suggested order: **Disk Setup → System Setup → User Settings**; use **Auxili
 | 文件 / File | 说明 / Description |
 | --- | --- |
 | `archinstall.py` | 入口 / entry point |
+| `build-iso.sh` | 构建内置 ArchInstall 的自定义 Arch ISO |
 | `ZClass/config.py` | 路径与品牌常量、`ESCDELAY` |
 | `ZClass/style.py` | ANSI 着色 / ANSI colors |
 | `ZClass/shell.py` | 命令执行、文件读写、并发执行 / command & file helpers |
@@ -77,7 +97,8 @@ Suggested order: **Disk Setup → System Setup → User Settings**; use **Auxili
 
 ### 💽 磁盘安装 / Disk Setup
 
-实现见 `ZClass/steps/disk.py`。
+> 对应 `archinstall.py` 主菜单「磁盘安装 / Disk Setup」分类；实现见 [`ZClass/steps/disk.py`](ZClass/steps/disk.py)。
+> Maps to the "Disk Setup" category in the main menu; implementation in [`ZClass/steps/disk.py`](ZClass/steps/disk.py).
 
 #### Step 1: 选择磁盘、固件与引导 / Select Disk, Firmware & Bootloader
 
@@ -114,9 +135,10 @@ Suggested order: **Disk Setup → System Setup → User Settings**; use **Auxili
 
 ### ⚙️ 系统配置 / System Setup
 
-实现见 `ZClass/steps/system.py`。
+> 对应 `archinstall.py` 主菜单「系统配置 / System Setup」分类；实现见 [`ZClass/steps/system.py`](ZClass/steps/system.py)。
+> Maps to the "System Setup" category in the main menu; implementation in [`ZClass/steps/system.py`](ZClass/steps/system.py).
 
-#### Step 3: 安装基础系统 / Install Base System (Timezone, Locale)
+#### Step 1: 安装基础系统 / Install Base System (Timezone, Locale)
 
 | 操作 / Action | 说明 / Description |
 | --- | --- |
@@ -124,6 +146,7 @@ Suggested order: **Disk Setup → System Setup → User Settings**; use **Auxili
 | ⚡ 并行下载 / Parallel downloads | 在 live 环境与目标系统 `pacman.conf` 中启用 `ParallelDownloads = 5` |
 | 🔎 空间检查 / Free space check | `pacstrap` 前检查 root 分区剩余空间，至少 10GB |
 | 📦 pacstrap / Base system | 安装基础系统与常用软件包（见下） |
+| 🔧 初始化 initramfs / Initramfs setup | 确保 `mkinitcpio.conf` 中 `MODULES` 含 `btrfs`（不修改注释示例），执行 `mkinitcpio -P` 并用 `lsinitcpio` 校验 btrfs 模块 |
 | 🧾 目标系统配置 / Target config | 复制镜像源、启用并行下载、生成 `fstab`（UUID + btrfs 子卷）、写入 `vconsole.conf` |
 | 🕒 时区与 Locale / Timezone & Locale | 时区 `Asia/Shanghai`；取消注释 `en_US.UTF-8` 并 `locale-gen`，写入 `locale.conf` |
 
@@ -155,39 +178,40 @@ Suggested order: **Disk Setup → System Setup → User Settings**; use **Auxili
 
 `pacstrap` 失败时任务面板停在该步骤并给出原因，可返回菜单重试。
 
-#### Step 4: 配置主机名 / Configure Hostname
+#### Step 2: 配置主机名 / Configure Hostname
 
 | 操作 / Action | 说明 / Description |
 | --- | --- |
 | 🏷️ 设置主机名 / Set hostname | 默认 `archlinux`，可自定义；写入 `/mnt/etc/hostname` 与 `/mnt/etc/hosts` |
 
-#### Step 5: 安装引导加载程序 / Install Bootloader
+#### Step 3: 安装引导加载程序 / Install Bootloader
 
 | 操作 / Action | 说明 / Description |
 | --- | --- |
 | 🚀 systemd-boot | `bootctl install`，写入 Zen 默认、LTS 备用的启动项（含 `root=UUID=... rootfstype=btrfs rootflags=subvol=@`）与 `loader.conf` |
 | 🚀 GRUB | UEFI：`grub-install --target=x86_64-efi`；BIOS：`grub-install --target=i386-pc`；写入 `GRUB_CMDLINE_LINUX="rootfstype=btrfs rootflags=subvol=@"` 后执行 `grub-mkconfig` 并校验 `root=` |
 
-#### Step 6: 启用系统服务 / Enable Services (initramfs + sudo)
+#### Step 4: 启用系统服务 / Enable Services (initramfs + sudo)
 
 | 操作 / Action | 说明 / Description |
 | --- | --- |
 | 🌐 启用服务 / Enable services | `NetworkManager`、`bluetooth`、`cups` |
 | 🔊 音频服务 / Audio | `systemctl --global enable pipewire pipewire-pulse wireplumber` |
-| 🧩 mkinitcpio | 将 `btrfs` 写入 `MODULES=(btrfs)`（保留已有模块），并行重建 `linux-zen` 与 `linux-lts` 的 initramfs，并校验内核与 initramfs 文件存在 |
+| 🧩 mkinitcpio | 将 `btrfs` 写入 `MODULES=(btrfs)`（保留已有模块、清理重复行），执行 `mkinitcpio -P` 重建全部 initramfs，并校验内核文件与 initramfs 中的 btrfs 模块 |
 | 🔓 sudo | 为 `wheel` 组启用 sudo |
 
 ### 👤 用户设置 / User Settings
 
-实现见 `ZClass/steps/user.py`。
+> 对应 `archinstall.py` 主菜单「用户设置 / User Settings」分类；实现见 [`ZClass/steps/user.py`](ZClass/steps/user.py)。
+> Maps to the "User Settings" category in the main menu; implementation in [`ZClass/steps/user.py`](ZClass/steps/user.py).
 
-#### Step 7: 设置 root 密码 / Set Root Password
+#### Step 1: 设置 root 密码 / Set Root Password
 
 | 操作 / Action | 说明 / Description |
 | --- | --- |
 | 🔐 设置密码 / Set password | 可选跳过；两次掩码输入确认后通过 `arch-chroot /mnt chpasswd` 设置，密码不得为空 |
 
-#### Step 8: 创建普通用户并完成 / Create User & Finish (Reboot)
+#### Step 2: 创建普通用户并完成 / Create User & Finish (Reboot)
 
 | 操作 / Action | 说明 / Description |
 | --- | --- |
@@ -197,7 +221,8 @@ Suggested order: **Disk Setup → System Setup → User Settings**; use **Auxili
 
 ### 🛠️ 辅助工具 / Auxiliary Tools
 
-实现见 `ZClass/steps/auxiliary.py`。用于修复已安装的系统，运行于 Live ISO 环境，目标系统位于 `/mnt`。如果 `/mnt` 未挂载，会优先按 `ROOT` / `EFI` 标签自动挂载，否则让你选择对应分区。
+> 对应 `archinstall.py` 主菜单「辅助工具 / Auxiliary Tools」分类；实现见 [`ZClass/steps/auxiliary.py`](ZClass/steps/auxiliary.py)。用于修复已安装的系统，运行于 Live ISO 环境，目标系统位于 `/mnt`。如果 `/mnt` 未挂载，会优先按 `ROOT` / `EFI` 标签自动挂载，否则让你选择对应分区。
+> Maps to the "Auxiliary Tools" category in the main menu; implementation in [`ZClass/steps/auxiliary.py`](ZClass/steps/auxiliary.py). Operates on the installed system at `/mnt`; auto-mounts `ROOT` / `EFI` by label or asks you to choose.
 
 #### Step 1: 引导自动修复 / Auto Repair Boot (initramfs + bootloader)
 
@@ -218,7 +243,10 @@ Suggested order: **Disk Setup → System Setup → User Settings**; use **Auxili
 
 ### 🔄 更新 ArchInstall / Update ArchInstall
 
-实现见 `ZClass/steps/update.py`。
+> 对应 `archinstall.py` 主菜单「更新 ArchInstall / Update ArchInstall」分类；实现见 [`ZClass/steps/update.py`](ZClass/steps/update.py)。
+> Maps to the "Update ArchInstall" category in the main menu; implementation in [`ZClass/steps/update.py`](ZClass/steps/update.py).
+
+#### Step 1: 更新 ArchInstall / Update ArchInstall
 
 | 操作 / Action | 说明 / Description |
 | --- | --- |
