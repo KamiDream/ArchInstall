@@ -69,6 +69,19 @@ if [ "$(tty)" = "/dev/tty1" ] && [ -z "${ARCHINSTALL_STARTED:-}" ] && [ -f /root
 fi
 EOF
 
+# archiso root login shell is zsh, so hook .zlogin as well.
+if [ ! -f "$PROFILE/airootfs/root/.zlogin" ]; then
+    echo '# zlogin' > "$PROFILE/airootfs/root/.zlogin"
+fi
+cat >> "$PROFILE/airootfs/root/.zlogin" << 'EOF'
+
+if [ "$(tty)" = "/dev/tty1" ] && [ -z "${ARCHINSTALL_STARTED:-}" ] && [ -f /root/ArchInstall/archinstall.py ]; then
+    export ARCHINSTALL_STARTED=1
+    cd /root/ArchInstall
+    python3 archinstall.py
+fi
+EOF
+
 chown -R 0:0 "$PROFILE/airootfs"
 
 sed -i 's/^iso_name=.*/iso_name="archinstall"/' "$PROFILE/profiledef.sh"
