@@ -94,9 +94,9 @@ Suggested order: **Disk Setup → System Setup → User Settings**; use **Update
 | 🧭 选择安装模式 / Select mode | **Clean Install**：擦除整块磁盘，全新安装；**Reinstall**：保留现有 `/home`，仅重建 boot/swap/root |
 | ✅ 破坏性操作确认 / Confirmation | 默认「否 / No」，需明确确认 |
 | 🧱 GPT 分区表 / GPT table | 非 GPT 时使用 `parted -s <disk> mklabel gpt` 创建 |
-| 📐 分区策略 / Sizing | Clean：自动 2:7 比例（默认）/ 半手动（指定 root）/ 全手动（分别指定 boot、swap、root、home）；Reinstall：使用全部可用空间或手动指定 root；所有大小均支持自定义单位 |
+| 📐 分区策略 / Sizing | Clean：自动 2:7 比例（默认）/ 半手动（依次指定 root 与 swap，home 占剩余）/ 全手动（依次指定 boot、root、home、swap）；Reinstall：使用全部可用空间或手动指定 root；所有大小均支持自定义单位 |
 | 💿 分区创建 / Partitioning | `sgdisk` 创建 EFI/BIOS_BOOT、boot、root、home、swap（swap 设为 0 可跳过），并显示分区布局表 |
-| 🧪 格式化与子卷 / Format & subvolumes | 并行格式化 boot(FAT32)、swap、root(btrfs)、home(btrfs)，并行创建 `@` / `@home` 子卷 |
+| 🧪 格式化与子卷 / Format & subvolumes | 并行格式化 boot(FAT32)、root(btrfs)、home(btrfs)、swap，并行创建 `@` / `@home` 子卷 |
 | 📂 挂载 / Mount | 挂载 `@` 到 `/mnt`、boot 到 `/mnt/boot`、`@home` 到 `/mnt/home`（探测不到 `@home` 时直接挂载），并启用 swap |
 | ℹ️ 自动串联 / Automatic chain | 选择模式后分区 → 格式化 → 挂载自动串联执行，无需额外确认 |
 
@@ -104,9 +104,11 @@ Suggested order: **Disk Setup → System Setup → User Settings**; use **Update
 
 - **分区表**: GPT
 - **Boot**: 3G（UEFI 下为 FAT32 EFI 分区；BIOS 下为 BIOS boot + `/boot`）
-- **Swap**: 用户可配置，默认 1G（位于磁盘末尾）；可设为 0 跳过
-- **大小单位**: 分区大小输入支持 `KiB/MiB/GiB/TiB`（也可写 `K/M/G/T`、`KB/MB/GB/TB`，不区分大小写）；纯数字默认为 GiB，例如 `512MiB`、`1.5GiB`、`2`
 - **Root + Home**: btrfs 文件系统，分别使用 `@` 和 `@home` 子卷
+- **Swap**: 用户可配置，默认 1G（位于磁盘末尾）；可设为 0 跳过
+- **分区顺序**: boot → root → home → swap
+- **大小单位**: 分区大小输入支持 `KiB/MiB/GiB/TiB`（也可写 `K/M/G/T`、`KB/MB/GB/TB`，不区分大小写）；纯数字默认为 GiB，例如 `512MiB`、`1.5GiB`、`2`；默认值会带单位显示（如 `3 GiB`）
+- **手动分区提示**: 每一步输入框下方都会显示当前分配进度条（已用 / 剩余 / 总量）以及步骤进度（如 `Step 2/4`）；确认后布局页也会显示总分配进度
 - **文件系统**: boot=FAT32(`EFI`)、root=btrfs(`ROOT`)、home=btrfs(`HOME`)、swap=swap(`SWAP`)
 
 ### ⚙️ 系统配置 / System Setup

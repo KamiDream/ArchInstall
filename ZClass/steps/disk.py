@@ -24,10 +24,22 @@ class DiskSteps:
     _last_split_idx = 0
 
     @staticmethod
+    def _space_summary(total_gib, used_gib, label="Used"):
+        """Return a compact allocation/progress summary string."""
+        total = max(0.0, total_gib)
+        used = max(0.0, min(used_gib, total)) if total > 0 else 0.0
+        free = max(0.0, total - used)
+        pct = (used / total * 100) if total > 0 else 0.0
+        filled = int(round(pct / 10))
+        bar = "#" * filled + "-" * (10 - filled)
+        return (f"[{bar}] {pct:3.0f}% · {label} {format_size(used)} · "
+                f"Free {format_size(free)} · Total {format_size(total)}")
+
+    @staticmethod
     def _ask_number(title, default, lo=None, hi=None, lo_inclusive=False,
                     hi_inclusive=False, subtitle=""):
         """Prompt for a size and validate its range; return GiB float or None on cancel."""
-        initial = "" if default is None else f"{default:g}"
+        initial = "" if default is None else format_size(default)
         hint = ""
         while True:
             value = Picker.prompt(title, initial=initial, subtitle=subtitle, notice=hint)
@@ -54,10 +66,20 @@ class DiskSteps:
         return True
 
     @classmethod
-    def _ask_swap(cls):
+    def _ask_swap(cls, total_gib=None, used_gib=0.0, step_prefix="", hi=None,
+                  hi_inclusive=False, default=1.0, used_label="Boot"):
+        if hi is not None:
+            default = min(default, max(0.0, hi))
+        if total_gib is not None:
+            subtitle = (f"{step_prefix}{cls._space_summary(total_gib, used_gib, used_label)} · "
+                        "0 to skip · MiB/GiB/TiB")
+        else:
+            subtitle = f"{step_prefix}Units: KiB/MiB/GiB/TiB (plain = GiB); 0 to skip"
+        if hi is not None:
+            subtitle += f" · Max {format_size(hi)}"
         return cls._ask_number(
-            "Swap size", 1, lo=0, lo_inclusive=True,
-            subtitle="Units: KiB/MiB/GiB/TiB (plain number = GiB); 0 to skip")
+            "Swap size (MiB/GiB/TiB)", default, lo=0, lo_inclusive=True,
+            hi=hi, hi_inclusive=hi_inclusive, subtitle=subtitle)
 
     @classmethod
     def select_disk(cls):
@@ -202,8 +224,8 @@ class DiskSteps:
 
             split_rows = [
                 ("Auto 2:7 ratio", "root:home = 2:7 (default)"),
-                ("Semi-manual", "Specify root size; home takes the rest"),
-                ("Fully manual", "Specify boot, swap, root and home sizes"),
+                ("Semi-manual", "Specify root and swap; home takes the rest"),
+                ("Fully manual", "Specify boot, root, home and swap sizes"),
             ]
             sidx = Picker.choose("Partition sizing", split_rows,
                                  initial=min(cls._last_split_idx, 2),
@@ -219,8 +241,8 @@ class DiskSteps:
             home_gb = 0.0
             remain = 0.0
 
-            if split != 3:
-                swap_gb = cls._ask_swap()
+            if split == 1:
+                swap_gb = cls._ask_swap(total_gib=disk_gib, used_gib=boot_gb)
                 if swap_gb is None:
                     return CANCELLED
                 st.swap_gb = swap_gb
@@ -228,49 +250,64 @@ class DiskSteps:
                 if remain <= 1:
                     return fail("Insufficient Disk Space", [
                         f"Total: {format_size(disk_gib)}, remaining: {format_size(remain)}"])
-
-            if split == 3:
-                boot_gb = cls._ask_number(
-                    "Boot partition size", 3, lo=0.5, lo_inclusive=True,
-                    subtitle="Default 3 GiB, min 512 MiB; units: KiB/MiB/GiB/TiB (plain = GiB)")
-                if boot_gb is None:
+                root_gb = remain * 2 / 9
+                home_gb = remain * 7 / 9
+            elif split == 2:
+                root_max = disk_gib - boot_gb
+                root_gb = cls._ask_number(
+                    "Root partition size (MiB/GiB/TiB)", None, lo=0, hi=root_max,
+                    subtitle=f"Step 1/2 · {cls._space_summary(disk_gib, boot_gb, 'Boot')}")
+                if root_gb is None:
                     return CANCELLED
-                swap_gb = cls._ask_swap()
+                after_root = root_max - root_gb
+                swap_gb = cls._ask_swap(
+                    total_gib=disk_gib, used_gib=boot_gb + root_gb,
+                    step_prefix="Step 2/2 · ", hi=after_root, hi_inclusive=True,
+                    used_label="Boot+Root")
                 if swap_gb is None:
                     return CANCELLED
                 st.swap_gb = swap_gb
-                used = boot_gb + swap_gb
-                remain_manual = disk_gib - used
-                if remain_manual <= 1:
-                    return fail("Insufficient Disk Space", [
-                        f"Not enough space for root+home: {format_size(remain_manual)}"])
-                root_gb = cls._ask_number(
-                    "Root partition size", None, lo=0, hi=remain_manual,
-                    subtitle=f"Available: {format_size(remain_manual)}; units: MiB/GiB/TiB (plain = GiB)")
-                if root_gb is None:
-                    return CANCELLED
-                home_gb = remain_manual - root_gb
+                home_gb = after_root - swap_gb
                 if home_gb <= 0:
                     return fail("Insufficient Disk Space", ["No space left for home"])
-            elif split == 2:
+            else:
+                boot_gb = cls._ask_number(
+                    "Boot partition size (MiB/GiB/TiB)", 3, lo=0.5, lo_inclusive=True,
+                    hi=disk_gib,
+                    subtitle=f"Step 1/4 · {cls._space_summary(disk_gib, 0)} · min 512 MiB")
+                if boot_gb is None:
+                    return CANCELLED
+                remain1 = disk_gib - boot_gb
                 root_gb = cls._ask_number(
-                    "Root partition size", None, lo=0, hi=remain,
-                    subtitle=f"Available: {format_size(remain)}; units: MiB/GiB/TiB (plain = GiB)")
+                    "Root partition size (MiB/GiB/TiB)", None, lo=0, hi=remain1,
+                    subtitle=f"Step 2/4 · {cls._space_summary(disk_gib, boot_gb, 'Boot')}")
                 if root_gb is None:
                     return CANCELLED
-                home_gb = remain - root_gb
-            else:
-                root_gb = remain * 2 / 9
-                home_gb = remain * 7 / 9
+                remain2 = remain1 - root_gb
+                home_gb = cls._ask_number(
+                    "Home partition size (MiB/GiB/TiB)", None, lo=0, hi=remain2,
+                    subtitle=f"Step 3/4 · {cls._space_summary(disk_gib, boot_gb + root_gb, 'Boot+Root')}")
+                if home_gb is None:
+                    return CANCELLED
+                remain3 = remain2 - home_gb
+                swap_gb = cls._ask_swap(
+                    total_gib=disk_gib, used_gib=boot_gb + root_gb + home_gb,
+                    step_prefix="Step 4/4 · ", hi=remain3, hi_inclusive=True,
+                    used_label="Boot+Root+Home")
+                if swap_gb is None:
+                    return CANCELLED
+                st.swap_gb = swap_gb
 
             st.root_gb = root_gb
             st.home_gb = home_gb
             st.boot_gb = boot_gb
 
+            allocated = boot_gb + swap_gb + root_gb + home_gb
             notice("Partition Layout", [
                 f"Total: {format_size(disk_gib)}",
-                f"Boot: {format_size(boot_gb)} · Swap: {format_size(swap_gb)}",
-                f"Root: {format_size(root_gb)} · Home: {format_size(home_gb)}",
+                f"Boot: {format_size(boot_gb)} · Root: {format_size(root_gb)}",
+                f"Home: {format_size(home_gb)} · Swap: {format_size(swap_gb)}",
+                cls._space_summary(disk_gib, allocated),
                 "",
                 "⚠️  Next the disk will be wiped and repartitioned",
             ])
@@ -323,10 +360,6 @@ class DiskSteps:
             st.format_home = True
         else:
             # ── Reinstall: preserve /home sector range, recreate boot/swap/root ──
-            swap_gb = cls._ask_swap()
-            if swap_gb is None:
-                return CANCELLED
-            st.swap_gb = swap_gb
             boot_gb = st.boot_gb or 3.0
 
             info = Shell.capture(f"sgdisk -i {_q(home_num)} {qdisk} 2>/dev/null")
@@ -336,6 +369,12 @@ class DiskSteps:
                     f"Cannot read first sector of /home partition #{home_num}"])
             home_start = int(m_start.group(1))
             avail_gib = home_start * 512 / 1073741824
+
+            swap_gb = cls._ask_swap(total_gib=avail_gib, used_gib=boot_gb,
+                                   step_prefix="Step 1/2 · ")
+            if swap_gb is None:
+                return CANCELLED
+            st.swap_gb = swap_gb
             max_root = avail_gib - boot_gb - swap_gb
             if max_root <= 1:
                 return fail("Not Enough Space", [
@@ -347,14 +386,14 @@ class DiskSteps:
             ]
             ridx = Picker.choose("Root size (home is preserved)",
                                  root_rows, initial=0,
-                                 subtitle=f"Available before /home: {format_size(avail_gib)}")
+                                 subtitle=f"Step 2/2 · available before /home: {format_size(avail_gib)}")
             if not isinstance(ridx, int):
                 return CANCELLED
             if ridx == 1:
                 root_gb = cls._ask_number(
-                    "Root partition size", max_root, lo=0, hi=max_root,
+                    "Root partition size (MiB/GiB/TiB)", max_root, lo=0, hi=max_root,
                     hi_inclusive=True,
-                    subtitle=f"Max: {format_size(max_root)}; units: MiB/GiB/TiB (plain = GiB)")
+                    subtitle=f"Step 2/2 · {cls._space_summary(avail_gib, boot_gb + swap_gb, 'Boot+Swap')}")
                 if root_gb is None:
                     return CANCELLED
             else:
@@ -376,8 +415,9 @@ class DiskSteps:
 
             notice("Partition Layout", [
                 f"Available before /home: {format_size(avail_gib)}",
-                f"Boot: {format_size(boot_gb)} · Swap: {format_size(swap_gb)}",
-                f"Root: {format_size(root_gb)} · /home preserved",
+                f"Boot: {format_size(boot_gb)} · Root: {format_size(root_gb)}",
+                f"/home preserved · Swap: {format_size(swap_gb)}",
+                cls._space_summary(avail_gib, needed),
             ])
 
             st.root_gb = root_gb
