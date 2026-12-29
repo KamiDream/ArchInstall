@@ -9,7 +9,7 @@ from ..picker import Picker
 from ..shell import Shell
 from ..status import Status
 from ..taskview import TaskView
-from ..state import MNT, MIN_ROOT, InstallState, parse_gb, part_dev
+from ..state import MNT, MIN_ROOT, InstallState, format_size, parse_size, part_dev, sgdisk_size
 from .common import confirm, fail, notice
 
 
@@ -26,7 +26,7 @@ class DiskSteps:
     @staticmethod
     def _ask_number(title, default, lo=None, hi=None, lo_inclusive=False,
                     hi_inclusive=False, subtitle=""):
-        """Prompt for a number and validate its range; return float or None on cancel."""
+        """Prompt for a size and validate its range; return GiB float or None on cancel."""
         initial = "" if default is None else f"{default:g}"
         hint = ""
         while True:
@@ -36,7 +36,7 @@ class DiskSteps:
             if value.strip() == "" and default is not None:
                 num = float(default)
             else:
-                num = parse_gb(value)
+                num = parse_size(value)
             ok = num is not None
             if ok and lo is not None:
                 ok = num >= lo if lo_inclusive else num > lo
@@ -44,7 +44,7 @@ class DiskSteps:
                 ok = num <= hi if hi_inclusive else num < hi
             if ok:
                 return num
-            hint = f"⚠️  Invalid value: {value!r} — try again"
+            hint = f"⚠️  Invalid value: {value!r} — try e.g. 512MiB or 2GiB"
             initial = value
 
     @staticmethod
@@ -55,12 +55,9 @@ class DiskSteps:
 
     @classmethod
     def _ask_swap(cls):
-        swap_gb = cls._ask_number(
+        return cls._ask_number(
             "Swap size", 1, lo=0, lo_inclusive=True,
-            subtitle="In GiB (e.g. 1, 2; 0 to skip)")
-        if swap_gb is None:
-            return None
-        return swap_gb, f"{swap_gb:g}G"
+            subtitle="Units: KiB/MiB/GiB/TiB (plain number = GiB); 0 to skip")
 
     @classmethod
     def select_disk(cls):
@@ -190,7 +187,8 @@ class DiskSteps:
             if not ok:
                 return fail("GPT Partition Table", [f"Failed to create GPT: {Shell.brief(out)}"])
 
-        st.boot_size = "3G"
+        st.boot_gb = 3.0
+        st.swap_gb = 0.0
         st.format_home = True
         st.swap_part = ""
 
@@ -209,7 +207,7 @@ class DiskSteps:
             ]
             sidx = Picker.choose("Partition sizing", split_rows,
                                  initial=min(cls._last_split_idx, 2),
-                                 subtitle=f"Disk size: {disk_gib:.2f} GiB")
+                                 subtitle=f"Disk size: {format_size(disk_gib)}")
             if not isinstance(sidx, int):
                 return CANCELLED
             cls._last_split_idx = sidx
@@ -217,54 +215,47 @@ class DiskSteps:
 
             boot_gb = 3.0
             swap_gb = 0.0
-            swap_size = ""
             root_gb = 0.0
             home_gb = 0.0
             remain = 0.0
 
             if split != 3:
-                answered = cls._ask_swap()
-                if answered is None:
+                swap_gb = cls._ask_swap()
+                if swap_gb is None:
                     return CANCELLED
-                swap_gb, swap_size = answered
                 st.swap_gb = swap_gb
-                st.swap_size = swap_size
                 remain = disk_gib - boot_gb - swap_gb
                 if remain <= 1:
                     return fail("Insufficient Disk Space", [
-                        f"Total: {disk_gib:.2f}G, remaining: {remain:.2f}G"])
+                        f"Total: {format_size(disk_gib)}, remaining: {format_size(remain)}"])
 
             if split == 3:
                 boot_gb = cls._ask_number(
                     "Boot partition size", 3, lo=0.5, lo_inclusive=True,
-                    subtitle="In GiB (default 3, minimum 0.5)")
+                    subtitle="Default 3 GiB, min 512 MiB; units: KiB/MiB/GiB/TiB (plain = GiB)")
                 if boot_gb is None:
                     return CANCELLED
-                answered = cls._ask_swap()
-                if answered is None:
+                swap_gb = cls._ask_swap()
+                if swap_gb is None:
                     return CANCELLED
-                swap_gb, swap_size = answered
                 st.swap_gb = swap_gb
-                st.swap_size = swap_size
                 used = boot_gb + swap_gb
                 remain_manual = disk_gib - used
                 if remain_manual <= 1:
                     return fail("Insufficient Disk Space", [
-                        f"Not enough space for root+home: {remain_manual:.2f}G"])
+                        f"Not enough space for root+home: {format_size(remain_manual)}"])
                 root_gb = cls._ask_number(
                     "Root partition size", None, lo=0, hi=remain_manual,
-                    subtitle=f"Available: {remain_manual:.2f}G")
+                    subtitle=f"Available: {format_size(remain_manual)}; units: MiB/GiB/TiB (plain = GiB)")
                 if root_gb is None:
                     return CANCELLED
                 home_gb = remain_manual - root_gb
                 if home_gb <= 0:
                     return fail("Insufficient Disk Space", ["No space left for home"])
-                st.boot_size = f"{boot_gb:g}G"
-                st.swap_size = swap_size
             elif split == 2:
                 root_gb = cls._ask_number(
                     "Root partition size", None, lo=0, hi=remain,
-                    subtitle=f"Available: {remain:.2f}G")
+                    subtitle=f"Available: {format_size(remain)}; units: MiB/GiB/TiB (plain = GiB)")
                 if root_gb is None:
                     return CANCELLED
                 home_gb = remain - root_gb
@@ -277,43 +268,43 @@ class DiskSteps:
             st.boot_gb = boot_gb
 
             notice("Partition Layout", [
-                f"Total: {disk_gib:.2f}G",
-                f"Boot: {st.boot_size} · Swap: {st.swap_size or '0G'}",
-                f"Root: {root_gb:.2f}G · Home: {home_gb:.2f}G",
+                f"Total: {format_size(disk_gib)}",
+                f"Boot: {format_size(boot_gb)} · Swap: {format_size(swap_gb)}",
+                f"Root: {format_size(root_gb)} · Home: {format_size(home_gb)}",
                 "",
                 "⚠️  Next the disk will be wiped and repartitioned",
             ])
 
             if root_gb < MIN_ROOT:
                 return fail("Root Partition Too Small", [
-                    f"Root: {root_gb:.2f}G < minimum {MIN_ROOT:g}G",
-                    "Dual kernels (zen+lts) + base-devel + packages + pacman cache need at least 10G."])
+                    f"Root: {format_size(root_gb)} < minimum {format_size(MIN_ROOT)}",
+                    "Dual kernels (zen+lts) + base-devel + packages + pacman cache need at least 10 GiB."])
 
             partition_cmds = [f"sgdisk -Z {qdisk}"]
             if firmware == "uefi":
                 partition_cmds.append(
-                    f"sgdisk -n 1:0:+{st.boot_size} -t 1:ef00 -c 1:\"EFI\" {qdisk}")
+                    f"sgdisk -n 1:0:+{sgdisk_size(boot_gb)} -t 1:ef00 -c 1:\"EFI\" {qdisk}")
                 idx = 1
             else:
                 partition_cmds.append(
                     f"sgdisk -n 1:0:+2M -t 1:ef02 -c 1:\"BIOS_BOOT\" {qdisk}")
                 partition_cmds.append(
-                    f"sgdisk -n 2:0:+{st.boot_size} -t 2:8300 -c 2:\"BOOT\" {qdisk}")
+                    f"sgdisk -n 2:0:+{sgdisk_size(boot_gb)} -t 2:8300 -c 2:\"BOOT\" {qdisk}")
                 idx = 2
             idx += 1
             root_num = idx
             partition_cmds.append(
-                f"sgdisk -n {idx}:0:+{root_gb:g}G -t {idx}:8300 -c {idx}:\"ROOT\" {qdisk}")
+                f"sgdisk -n {idx}:0:+{sgdisk_size(root_gb)} -t {idx}:8300 -c {idx}:\"ROOT\" {qdisk}")
             idx += 1
             home_num_new = idx
             partition_cmds.append(
-                f"sgdisk -n {idx}:0:+{home_gb:g}G -t {idx}:8300 -c {idx}:\"HOME\" {qdisk}")
+                f"sgdisk -n {idx}:0:+{sgdisk_size(home_gb)} -t {idx}:8300 -c {idx}:\"HOME\" {qdisk}")
             swap_num = None
             if swap_gb > 0:
                 idx += 1
                 swap_num = idx
                 partition_cmds.append(
-                    f"sgdisk -n {idx}:0:+{st.swap_size} -t {idx}:8200 -c {idx}:\"SWAP\" {qdisk}")
+                    f"sgdisk -n {idx}:0:+{sgdisk_size(swap_gb)} -t {idx}:8200 -c {idx}:\"SWAP\" {qdisk}")
 
             ok = TaskView.run("Disk Setup · Create Partitions", [
                 ("Wipe disk and create GPT partitions",
@@ -332,13 +323,11 @@ class DiskSteps:
             st.format_home = True
         else:
             # ── Reinstall: preserve /home sector range, recreate boot/swap/root ──
-            answered = cls._ask_swap()
-            if answered is None:
+            swap_gb = cls._ask_swap()
+            if swap_gb is None:
                 return CANCELLED
-            swap_gb, swap_size = answered
             st.swap_gb = swap_gb
-            st.swap_size = swap_size
-            boot_gb = parse_gb(st.boot_size) or 3.0
+            boot_gb = st.boot_gb or 3.0
 
             info = Shell.capture(f"sgdisk -i {_q(home_num)} {qdisk} 2>/dev/null")
             m_start = re.search(r"^First sector:\s*(\d+)", info, re.MULTILINE)
@@ -350,29 +339,30 @@ class DiskSteps:
             max_root = avail_gib - boot_gb - swap_gb
             if max_root <= 1:
                 return fail("Not Enough Space", [
-                    f"Available before /home: {avail_gib:.2f}G"])
+                    f"Available before /home: {format_size(avail_gib)}"])
 
             root_rows = [
-                (f"Use all available: {max_root:.2f}G", "default"),
+                (f"Use all available: {format_size(max_root)}", "default"),
                 ("Manual", "Specify root size"),
             ]
             ridx = Picker.choose("Root size (home is preserved)",
                                  root_rows, initial=0,
-                                 subtitle=f"Available before /home: {avail_gib:.2f}G")
+                                 subtitle=f"Available before /home: {format_size(avail_gib)}")
             if not isinstance(ridx, int):
                 return CANCELLED
             if ridx == 1:
                 root_gb = cls._ask_number(
                     "Root partition size", max_root, lo=0, hi=max_root,
-                    hi_inclusive=True, subtitle=f"Max: {max_root:.2f}G")
+                    hi_inclusive=True,
+                    subtitle=f"Max: {format_size(max_root)}; units: MiB/GiB/TiB (plain = GiB)")
                 if root_gb is None:
                     return CANCELLED
             else:
                 root_gb = max_root
             if root_gb < MIN_ROOT:
                 return fail("Root Partition Too Small", [
-                    f"Root: {root_gb:.2f}G < minimum {MIN_ROOT:g}G",
-                    "Dual kernels (zen+lts) + base-devel + packages need at least 10G."])
+                    f"Root: {format_size(root_gb)} < minimum {format_size(MIN_ROOT)}",
+                    "Dual kernels (zen+lts) + base-devel + packages need at least 10 GiB."])
 
             m_end = re.search(r"^Last sector:\s*(\d+)", info, re.MULTILINE)
             if not m_end:
@@ -382,12 +372,12 @@ class DiskSteps:
             needed = boot_gb + swap_gb + root_gb
             if avail_gib < needed:
                 return fail("Not Enough Space", [
-                    f"Need {needed:.2f}G, available {avail_gib:.2f}G"])
+                    f"Need {format_size(needed)}, available {format_size(avail_gib)}"])
 
             notice("Partition Layout", [
-                f"Available before /home: {avail_gib:.2f}G",
-                f"Boot: {st.boot_size} · Swap: {st.swap_size}",
-                f"Root: {root_gb:.2f}G · /home preserved",
+                f"Available before /home: {format_size(avail_gib)}",
+                f"Boot: {format_size(boot_gb)} · Swap: {format_size(swap_gb)}",
+                f"Root: {format_size(root_gb)} · /home preserved",
             ])
 
             st.root_gb = root_gb
