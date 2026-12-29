@@ -82,7 +82,7 @@ class InstallState:
     home_num = ""
 
     swap_gb = 0.0
-    boot_gb = 3.0
+    boot_gb = 1.0
     root_gb = 0.0
     home_gb = 0.0
 

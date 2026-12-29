@@ -36,12 +36,13 @@ class TextPrompt:
         "[3~": "delete",
     }
 
-    def __init__(self, stdscr, title, initial="", subtitle="", notice="", secret=False):
+    def __init__(self, stdscr, title, initial="", subtitle="", notice="", secret=False, back=False):
         self.stdscr = stdscr
         self.title = title
         self.subtitle = subtitle
         self.notice = notice
         self.secret = secret
+        self.back = back
         self.text = initial
         self.pos = len(initial)
         self.offset = 0          # text scroll offset (in characters)
@@ -107,7 +108,11 @@ class TextPrompt:
             pass
 
         self._put(h - 2, 0, "═" * (w - 1))
-        self._put(h - 1, 1, "Enter save  •  ←/→ move  •  Backspace delete  •  Esc cancel")
+        if self.back:
+            hint = "Enter save  •  ←/→ move  •  Backspace delete  •  Esc back"
+        else:
+            hint = "Enter save  •  ←/→ move  •  Backspace delete  •  Esc cancel"
+        self._put(h - 1, 1, hint)
         s.refresh()
 
     # ── Arrow key parsing ──
@@ -654,7 +659,7 @@ class Picker:
             return False
 
     @classmethod
-    def prompt(cls, title, initial="", subtitle="", notice="", secret=False):
+    def prompt(cls, title, initial="", subtitle="", notice="", secret=False, back=False):
         """Show a single-line input box; return the text (may be empty), or None on cancel."""
         if cls._shared_stdscr is not None:
             stdscr = cls._shared_stdscr
@@ -664,7 +669,7 @@ class Picker:
                 stdscr.refresh()
             except curses.error:
                 pass
-            tp = TextPrompt(stdscr, title, initial, subtitle, notice, secret=secret)
+            tp = TextPrompt(stdscr, title, initial, subtitle, notice, secret=secret, back=back)
             try:
                 return tp.run()
             except (KeyboardInterrupt, curses.error):
@@ -678,7 +683,7 @@ class Picker:
         holder = {}
 
         def main(stdscr):
-            tp = TextPrompt(stdscr, title, initial, subtitle, notice, secret=secret)
+            tp = TextPrompt(stdscr, title, initial, subtitle, notice, secret=secret, back=back)
             holder["p"] = tp
             return tp.run()
 

@@ -103,12 +103,12 @@ Suggested order: **Disk Setup → System Setup → User Settings**; use **Update
 **分区方案 / Layout**
 
 - **分区表**: GPT
-- **Boot**: 3G（UEFI 下为 FAT32 EFI 分区；BIOS 下为 BIOS boot + `/boot`）
+- **Boot**: 1G（UEFI 下为 FAT32 EFI 分区；BIOS 下为 BIOS boot + `/boot`）
 - **Root + Home**: btrfs 文件系统，分别使用 `@` 和 `@home` 子卷
 - **Swap**: 用户可配置，默认 1G（位于磁盘末尾）；可设为 0 跳过
 - **分区顺序**: boot → root → home → swap
-- **大小单位**: 分区大小输入支持 `KiB/MiB/GiB/TiB`（也可写 `K/M/G/T`、`KB/MB/GB/TB`，不区分大小写）；纯数字默认为 GiB，例如 `512MiB`、`1.5GiB`、`2`；默认值会带单位显示（如 `3 GiB`）
-- **手动分区提示**: 每一步输入框下方都会显示当前分配进度条（已用 / 剩余 / 总量）以及步骤进度（如 `Step 2/4`）；确认后布局页也会显示总分配进度
+- **大小单位**: 分区大小输入支持 `KiB/MiB/GiB/TiB`（也可写 `K/M/G/T`、`KB/MB/GB/TB`，不区分大小写）；纯数字默认为 GiB，例如 `512MiB`、`1.5GiB`、`2`；默认值会带单位显示（如 `1 GiB`）
+- **手动分区提示**: 每一步输入框下方会分别展示已分配的分区大小（如 `Boot 1 GiB · Root 57 GiB`）与进度条（进度 / 剩余 / 总量），并显示步骤进度（如 `Step 3/4`）；按 `Esc` 可回退上一步修改已输入的大小
 - **文件系统**: boot=FAT32(`EFI`)、root=btrfs(`ROOT`)、home=btrfs(`HOME`)、swap=swap(`SWAP`)
 
 ### ⚙️ 系统配置 / System Setup
