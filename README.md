@@ -107,6 +107,7 @@ Suggested order: **Disk Setup → System Setup → User Settings**; use **Update
 - **Root + Home**: btrfs 文件系统，分别使用 `@` 和 `@home` 子卷
 - **Swap**: 用户可配置，默认 1G（位于磁盘末尾）；可设为 0 跳过
 - **分区顺序**: boot → root → home → swap
+- **GPT 预留**: Clean 模式分配分区时会预留约 8 MiB 给 GPT 头、对齐和备份分区表，避免填满整盘导致 `sgdisk` 报错
 - **大小单位**: 分区大小输入支持 `KiB/MiB/GiB/TiB`（也可写 `K/M/G/T`、`KB/MB/GB/TB`，不区分大小写）；纯数字默认为 GiB，例如 `512MiB`、`1.5GiB`、`2`；默认值会带单位显示（如 `1 GiB`）
 - **手动分区提示**: 每一步输入框下方会分别展示已分配的分区大小（如 `Boot 1 GiB · Root 57 GiB`）与进度条（进度 / 剩余 / 总量），并显示步骤进度（如 `Step 3/4`）；按 `Esc` 可回退上一步修改已输入的大小
 - **文件系统**: boot=FAT32(`EFI`)、root=btrfs(`ROOT`)、home=btrfs(`HOME`)、swap=swap(`SWAP`)

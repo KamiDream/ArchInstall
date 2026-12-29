@@ -16,6 +16,10 @@ from .common import confirm, fail, notice
 def _q(text):
     return shlex.quote(str(text))
 
+# Reserve space for GPT headers, alignment and the backup table so partition
+# sizes never consume the full disk (plus 2 MiB BIOS boot and alignment).
+PARTITION_RESERVE_GIB = 8 / 1024
+
 
 class DiskSteps:
     _last_disk_idx = 0
@@ -238,6 +242,7 @@ class DiskSteps:
             if not ok or not out.strip().isdigit():
                 return fail("Disk Info", [f"Cannot read disk size: {Shell.brief(out)}"])
             disk_gib = int(out.strip()) / 1073741824
+            usable_gib = max(0.0, disk_gib - PARTITION_RESERVE_GIB)
 
             split_rows = [
                 ("Auto 2:7 ratio", "root:home = 2:7 (default)"),
@@ -246,7 +251,7 @@ class DiskSteps:
             ]
             sidx = Picker.choose("Partition sizing", split_rows,
                                  initial=min(cls._last_split_idx, 2),
-                                 subtitle=f"Disk size: {format_size(disk_gib)}")
+                                 subtitle=f"Disk size: {format_size(disk_gib)} · usable: {format_size(usable_gib)}")
             if not isinstance(sidx, int):
                 return CANCELLED
             cls._last_split_idx = sidx
@@ -264,7 +269,7 @@ class DiskSteps:
                 if swap_gb is None:
                     return CANCELLED
                 st.swap_gb = swap_gb
-                remain = disk_gib - boot_gb - swap_gb
+                remain = usable_gib - boot_gb - swap_gb
                 if remain <= 1:
                     return fail("Insufficient Disk Space", [
                         f"Total: {format_size(disk_gib)}, remaining: {format_size(remain)}"])
@@ -276,7 +281,7 @@ class DiskSteps:
                 step = 0
                 while step < 2:
                     if step == 0:
-                        root_max = disk_gib - boot_gb
+                        root_max = usable_gib - boot_gb
                         default = root_gb if root_gb is not None and 0 < root_gb < root_max else None
                         value = cls._ask_number(
                             "Root partition size (MiB/GiB/TiB)", default, lo=0, hi=root_max,
@@ -286,7 +291,7 @@ class DiskSteps:
                         root_gb = value
                         step = 1
                     else:
-                        after_root = disk_gib - boot_gb - root_gb
+                        after_root = usable_gib - boot_gb - root_gb
                         if swap_gb is not None and 0 <= swap_gb < after_root:
                             default_swap = swap_gb
                         else:
@@ -313,7 +318,7 @@ class DiskSteps:
                     if step == 0:
                         value = cls._ask_number(
                             "Boot partition size (MiB/GiB/TiB)", boot_gb,
-                            lo=0.5, lo_inclusive=True, hi=disk_gib,
+                            lo=0.5, lo_inclusive=True, hi=usable_gib,
                             subtitle=(f"Step 1/4 · {cls._parts_summary(disk_gib, [])} "
                                       "· min 512 MiB"))
                         if value is None:
@@ -321,7 +326,7 @@ class DiskSteps:
                         boot_gb = value
                         step = 1
                     elif step == 1:
-                        remain1 = disk_gib - boot_gb
+                        remain1 = usable_gib - boot_gb
                         default = root_gb if root_gb is not None and 0 < root_gb < remain1 else None
                         value = cls._ask_number(
                             "Root partition size (MiB/GiB/TiB)", default,
@@ -333,7 +338,7 @@ class DiskSteps:
                         root_gb = value
                         step = 2
                     elif step == 2:
-                        remain2 = disk_gib - boot_gb - root_gb
+                        remain2 = usable_gib - boot_gb - root_gb
                         default = home_gb if home_gb is not None and 0 < home_gb < remain2 else None
                         value = cls._ask_number(
                             "Home partition size (MiB/GiB/TiB)", default,
@@ -345,7 +350,7 @@ class DiskSteps:
                         home_gb = value
                         step = 3
                     else:
-                        remain3 = disk_gib - boot_gb - root_gb - home_gb
+                        remain3 = usable_gib - boot_gb - root_gb - home_gb
                         if swap_gb is not None and 0 <= swap_gb <= remain3:
                             default_swap = swap_gb
                         else:
