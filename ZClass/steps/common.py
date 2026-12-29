@@ -1,13 +1,13 @@
-"""安装步骤公共交互组件。"""
+"""Shared interactive helpers for installer steps."""
 from ..picker import Picker
 from ..status import Status
 
 
 def confirm(title, subtitle="", default_yes=False):
-    """是/否二次确认；默认选中「否 / No」。"""
+    """Yes/No confirmation; defaults to No."""
     rows = [
-        ("否 / No", "取消操作"),
-        ("是 / Yes", "确认执行"),
+        ("No", "Cancel this operation"),
+        ("Yes", "Confirm and proceed"),
     ]
     idx = Picker.choose(title, rows, initial=1 if default_yes else 0,
                         show_filter=False, subtitle=subtitle)
@@ -15,14 +15,14 @@ def confirm(title, subtitle="", default_yes=False):
 
 
 def notice(title, lines):
-    """弹出信息提示框。"""
+    """Show an informational message box."""
     if isinstance(lines, str):
         lines = lines.splitlines()
     Picker.message(title, lines)
 
 
 def fail(title, lines, status=None):
-    """显示失败提示并设置底部状态，返回 False。"""
+    """Show a failure notice, set the status line and return False."""
     notice(title, lines)
     if status:
         Status.set(status)
@@ -30,8 +30,8 @@ def fail(title, lines, status=None):
 
 
 def cancelled(title):
-    """仅设置取消状态并返回 CANCELLED 标记（由调用方直接返回）。"""
+    """Set a cancelled status and return the CANCELLED marker."""
     from ..model import CANCELLED
 
-    Status.set(f"↩️  已取消 / Cancelled: {title}")
+    Status.set(f"↩️  Cancelled: {title}")
     return CANCELLED

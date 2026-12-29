@@ -1,4 +1,4 @@
-"""更新项目：在仓库目录里 `git pull` 更新脚本本体。"""
+"""Update the project itself with git pull inside the repository directory."""
 import os
 import shlex
 
@@ -11,19 +11,19 @@ from ..taskview import TaskView
 class UpdateSteps:
     @staticmethod
     def update_archinstall():
-        """在仓库目录里 `git pull` 更新脚本本体（不用删目录重新克隆）。
+        """Pull the latest script with git in the repository directory.
 
-        `--ff-only`：只接受快进合并，历史冲突时宁可失败也不乱合；
-        `--autostash`：本地有未提交改动时先暂存、拉完再弹回去。
-        拉完提示重开脚本（当前进程用的是旧代码）。
+        --ff-only accepts fast-forward merges only; on history conflicts the step
+        fails instead of creating a merge. --autostash stashes local changes and
+        restores them after pulling. Restart the script after updating.
         """
         repo = shlex.quote(ROOT_DIR)
 
         def check_repo():
             if not Shell.which("git"):
-                return False, "未安装 git / git not found"
+                return False, "git not found"
             if not os.path.isdir(os.path.join(ROOT_DIR, ".git")):
-                return False, f"{ROOT_DIR} 不是 git 仓库 / not a git checkout"
+                return False, f"{ROOT_DIR} is not a git checkout"
             return True
 
         def pull():
@@ -34,10 +34,10 @@ class UpdateSteps:
                 f"git -C {repo} log -1 --pretty=%h\\ %s")
             return True, head
 
-        ok = TaskView.run("更新 ArchInstall / Update ArchInstall", [
-            ("检查 git 仓库 / check repo", check_repo),
+        ok = TaskView.run("Update ArchInstall", [
+            ("Check git repository", check_repo),
             ("git pull --ff-only --autostash", pull),
         ])
-        Status.set("✅ ArchInstall 已更新，重开脚本生效 / updated — restart the script" if ok
-                   else "❌ 更新失败（本地修改冲突或无网络）/ update failed")
+        Status.set("✅ ArchInstall updated — restart the script" if ok
+                   else "❌ Update failed (local conflict or no network)")
         return ok

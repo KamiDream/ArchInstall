@@ -1,4 +1,4 @@
-"""应用编排：启动页、root 检查与依赖检查、进入 curses 界面。"""
+"""Application flow: splash screen, root/tool checks, and curses UI startup."""
 import curses
 import locale
 import os
@@ -31,20 +31,20 @@ class App:
         ui.init_colors()
 
         if os.geteuid() != 0:
-            ui.draw_splash("❌ 请以 root 身份运行 / please run as root", error=True)
+            ui.draw_splash("❌ Please run as root", error=True)
             stdscr.getch()
             return 1
 
-        ui.draw_splash("🔐 正在检查运行环境 … / checking environment")
+        ui.draw_splash("🔐 Checking environment …")
         missing = self._missing_tools()
         if missing:
             ui.draw_splash(
-                f"❌ 未找到 {missing}，请在 Arch Linux 安装环境中运行 / tool not found, run on Arch Linux",
+                f"❌ Tool not found: {missing} — run inside an Arch Linux install environment",
                 error=True)
             stdscr.getch()
             return 1
 
-        ui.draw_splash("✅ 运行环境已就绪 / environment ready")
+        ui.draw_splash("✅ Environment ready")
         time.sleep(0.6)
 
         try:
@@ -67,8 +67,8 @@ class App:
         except KeyboardInterrupt:
             code = 0
         except curses.error:
-            # execute_step 已手动 endwin()，wrapper 末尾再调用会返回 ERR —— 正常情况
+            # execute_step already called endwin(); wrapper calling it again returns ERR — expected
             code = 0
         print()
-        print("已退出 / Exited.")
+        print("Exited.")
         return code

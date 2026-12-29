@@ -1,4 +1,4 @@
-"""Shell 命令执行与文件读写封装。"""
+"""Shell command execution and file I/O helpers."""
 import os
 import pty
 import re
@@ -18,17 +18,17 @@ PTY_COLS = 120
 
 
 class Shell:
-    # 任务面板存在时由 TaskView 设置，用于实时回报命令输出（进度行）
+    # Set by TaskView when a task panel is active, to stream output lines as progress
     progress_hook: ClassVar[Callable[[str], None] | None] = None
 
     @staticmethod
     def run(cmd):
-        """在当前终端（已退出 curses）执行 shell 命令，继承 stdin/stdout。"""
+        """Run a shell command in the current terminal (after curses exited), inheriting stdio."""
         return subprocess.run(cmd, shell=True, executable="/bin/bash", check=False).returncode
 
     @staticmethod
     def run_input(cmd_list, data):
-        """运行命令并通过 stdin 传入数据（如 arch-chroot 里的 chpasswd），返回 (ok, 输出)。"""
+        """Run a command with data on stdin (e.g. chpasswd in arch-chroot); return (ok, output)."""
         try:
             r = subprocess.run(cmd_list, input=data, text=True, stdout=subprocess.PIPE,
                                stderr=subprocess.STDOUT, check=False)
@@ -38,7 +38,7 @@ class Shell:
 
     @staticmethod
     def parallel(tasks):
-        """并发执行 [(名称, 命令)]，等待全部结束；返回 (是否全部成功, 失败说明)。"""
+        """Run [(name, command)] concurrently and wait for all; return (all_ok, failure note)."""
         procs = []
         for name, cmd in tasks:
             proc = subprocess.Popen(
@@ -57,7 +57,7 @@ class Shell:
 
     @staticmethod
     def ok(cmd):
-        """执行命令并只返回是否成功（静默）。"""
+        """Run a command and return only whether it succeeded (silent)."""
         return subprocess.run(
             cmd, shell=True, executable="/bin/bash",
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False,
@@ -65,7 +65,7 @@ class Shell:
 
     @staticmethod
     def capture(cmd):
-        """执行命令并捕获 stdout。"""
+        """Run a command and capture stdout."""
         return subprocess.run(
             cmd, shell=True, executable="/bin/bash",
             capture_output=True, text=True, check=False,
@@ -73,7 +73,7 @@ class Shell:
 
     @staticmethod
     def capture_all(cmd):
-        """执行命令并捕获 stdout+stderr，返回 (returncode, 输出文本)。用于不在终端刷屏的场景。"""
+        """Run a command and capture stdout+stderr; return (returncode, text)."""
         r = subprocess.run(
             cmd, shell=True, executable="/bin/bash",
             capture_output=True, text=True, errors="replace", check=False,
@@ -82,7 +82,7 @@ class Shell:
 
     @staticmethod
     def _feed(buf, chunk, on_line):
-        """把新数据拼到 buf 上并按 \\r / \\n 切行回调；返回 (剩余 buf, 最后一行)。"""
+        """Append chunk to buf and split lines on \\r / \\n, invoking on_line; return (rest, last line)."""
         buf += chunk
         tail = ""
         while True:
@@ -100,7 +100,7 @@ class Shell:
 
     @classmethod
     def _stream_pipe(cls, cmd, on_line=None):
-        """从管道（无 tty）逐行读取，返回 (ok, 最后一行)。"""
+        """Read a pipe (no tty) line by line; return (ok, last line)."""
         proc = subprocess.Popen(
             cmd, shell=True, executable="/bin/bash", stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, bufsize=0,
@@ -125,15 +125,15 @@ class Shell:
 
     @staticmethod
     def stream(cmd, on_line=None):
-        """逐行读取命令输出（不写终端），返回 (ok, 最后一行)。用于展示进度。
+        """Read command output line by line (not written to terminal); return (ok, last line).
 
-        命令跑在临时 pty 上：pacman / git 只有在 isatty() 为真时才输出
-        “进度条 + 百分比 + 已下载大小 + 速度”，所以给它一个假终端，再自己按
-        \\r / \\n 切行（进度条是用回车原地刷新的）。
+        The command runs on a temporary pty: pacman and git only print progress
+        bars with percentage, size and speed when isatty() is true. Give them a
+        fake terminal and split lines on \\r / \\n ourselves.
         """
         master, slave = pty.openpty()
         try:
-            # 给 pty 一个合理的列数，否则 pacman 认为宽度为 0 而不画进度条
+            # Give the pty a sensible width; otherwise pacman thinks it is 0 wide and skips the bar
             try:
                 import fcntl
                 fcntl.ioctl(slave, termios.TIOCSWINSZ,
@@ -157,7 +157,7 @@ class Shell:
                             break
                         continue
                     chunk = os.read(master, 8192)
-                except OSError:   # EIO：子进程退出，pty 关闭
+                except OSError:   # EIO: child exited, pty closed
                     break
                 if not chunk:
                     break
@@ -178,9 +178,10 @@ class Shell:
 
     @classmethod
     def quiet(cls, cmd):
-        """执行命令返回 (ok, 尾部输出)；任务面板激活时实时回报进度。
+        """Run a command and return (ok, tail output); stream progress when a task panel is active.
 
-        用 pty 让命令能输出进度条（只适合不会自己调 sudo 的命令，如 git）。
+        Uses a pty so commands show progress bars (only for commands that do not
+        invoke sudo themselves, such as git).
         """
         hook = cls.progress_hook
         if hook is not None:
@@ -190,10 +191,11 @@ class Shell:
 
     @classmethod
     def quiet_user(cls, cmd):
-        """以当前用户身份执行、**不分配 tty**（如 yay / paru）。
+        """Run as the current user **without allocating a tty** (e.g. yay / paru).
 
-        AUR 助手内部会再调 sudo；如果外面套了 pty，sudo 就落在新 tty 的票据上
-        而要密码。保持无 tty 才能复用启动时建立的那张票据。
+        AUR helpers call sudo internally; wrapping them in a pty would make sudo use
+        a new tty ticket and ask for a password again. Keeping no tty reuses the
+        ticket established at startup.
         """
         cls.clear_stale_pacman_lock()
         hook = cls.progress_hook
@@ -204,21 +206,20 @@ class Shell:
 
     @classmethod
     def run_in_tty(cls, cmd):
-        """在独立 pty 中运行命令（保证有控制终端 / /dev/tty），并把输入输出接回当前终端。
+        """Run a command in its own pty (guaranteed controlling terminal / /dev/tty)
+        and connect its I/O back to the current terminal.
 
-        适合那些“自己会开 /dev/tty”或需要真实交互的安装脚本（Dux Shell 等）。
-        直接继承父进程 stdio 时，某些环境下子进程拿不到控制终端，脚本就会报
-        “无法打开新 tty”。
+        Useful for interactive install scripts that open /dev/tty themselves.
         """
         stdin_fd = sys.stdin.fileno()
         stdout_fd = sys.stdout.fileno()
 
         pid, master = pty.fork()
-        if pid == 0:  # 子进程：pty 即其控制终端
+        if pid == 0:  # child: pty is its controlling terminal
             os.execvp("/bin/bash", ["/bin/bash", "-c", cmd])
             os._exit(127)
 
-        # 把当前终端尺寸同步给 pty，避免程序按 0 列渲染
+        # Sync the current terminal size to the pty
         try:
             import fcntl
             winsize = fcntl.ioctl(stdin_fd, termios.TIOCGWINSZ, b"\x00" * 8)
@@ -229,7 +230,7 @@ class Shell:
         old = None
         try:
             old = termios.tcgetattr(stdin_fd)
-            tty.setraw(stdin_fd)   # 逐键转发，Ctrl-C 交给子进程处理
+            tty.setraw(stdin_fd)   # forward keys one by one; Ctrl-C goes to the child
         except (OSError, termios.error, ValueError):
             old = None
 
@@ -242,7 +243,7 @@ class Shell:
                 if master in ready:
                     try:
                         data = os.read(master, 4096)
-                    except OSError:   # EIO：子进程退出
+                    except OSError:   # EIO: child exited
                         break
                     if not data:
                         break
@@ -273,23 +274,23 @@ class Shell:
 
     @staticmethod
     def brief(text, limit=60):
-        """把命令输出压成一行失败说明（界面里的失败原因）。"""
+        """Compress command output into a one-line failure reason."""
         if "password is required" in text or "askpass" in text:
-            return "sudo 凭证过期 / sudo expired"
+            return "sudo expired"
         lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
         return lines[-1][:limit] if lines else ""
 
     @classmethod
     def sudo(cls, cmd):
-        """以 root 执行（非交互），返回 (ok, 输出)。
+        """Run as root (non-interactive); return (ok, output).
 
-        注意：任务面板激活时返回的“输出”只是**最后一行**（用作进度
-        行）；需要完整输出请用 sudo_capture()。
+        Note: when a task panel is active, "output" is only the **last line**
+        (used as the progress line); use sudo_capture() for full output.
 
-        sudo 的凭证是按 tty 记的（tty_tickets），而我们给命令分配的 pty 每次都是
-        新的 /dev/pts/N，会不断触发“需要密码”。所以外层保持**无 tty**（与启动时
-        sudo -S -v 建立的票据一致），再在内部用 script 给命令一个 pty，这样既有
-        进度条，又不会要密码。
+        sudo tickets are per tty; a new pty (/dev/pts/N) would trigger a password
+        prompt each time. Keep the outer context **without a tty** (same ticket as
+        sudo -S -v at startup) and wrap the inner command with script for a pty, so
+        we get progress bars without password prompts.
         """
         if shutil.which("script"):
             full = f"sudo -n script -qec {shlex.quote(cmd)} /dev/null"
@@ -303,11 +304,10 @@ class Shell:
 
     @classmethod
     def sudo_capture(cls, cmd):
-        """以 root 执行并返回**完整输出**（不受任务面板进度钩子影响）。
+        """Run as root and return **full output** (unaffected by the task progress hook).
 
-        Shell.sudo() 在任务面板激活时走 _stream_pipe，返回的是**最后一行**
-        （给它当进度行用）。要把输出当数据（文件内容之类）来拼接/判断时，
-        必须用这个，否则会把内容截断。
+        Shell.sudo() uses _stream_pipe when a task panel is active and returns only
+        the last line for progress; use this when output is data to inspect.
         """
         if shutil.which("script"):
             full = f"sudo -n script -qec {shlex.quote(cmd)} /dev/null"
@@ -318,12 +318,12 @@ class Shell:
 
     @classmethod
     def clear_stale_pacman_lock(cls):
-        """清理无人持有的 /var/lib/pacman/db.lck。
+        """Remove an unowned /var/lib/pacman/db.lck.
 
-        Timeshift 快照是在 pacman PreTransaction 阶段创建的，快照里必然带着
-        当时 pacman 的 db.lck；恢复快照后该锁文件会被带回来，导致下一次
-        pacman 报“无法锁定数据库”。只有确认没有 pacman/yay/paru 进程运行时
-        才删除，避免误伤正在进行的安装。
+        Timeshift snapshots are created during pacman PreTransaction and therefore
+        include db.lck; restoring a snapshot brings the lock back and blocks the
+        next pacman run. Delete it only when no pacman/yay/paru process is running,
+        to avoid disrupting an active installation.
         """
         lock = "/var/lib/pacman/db.lck"
         if not cls.ok(f"test -e {shlex.quote(lock)}"):
@@ -339,7 +339,7 @@ class Shell:
 
     @classmethod
     def pacman(cls, pkgs, action="-S --needed --noconfirm"):
-        """pacman 操作（静默），返回 (ok, 输出)。"""
+        """Run a pacman operation (silent); return (ok, output)."""
         cls.clear_stale_pacman_lock()
         return cls.sudo(f"pacman {action} {pkgs}")
 
@@ -352,9 +352,9 @@ class Shell:
         return cls.ok(f"pacman -Q {pkg} >/dev/null 2>&1")
 
     @staticmethod
-    def wait_key(msg="按 Enter 继续 / Press Enter to continue"):
-        """单键等待：Enter 继续（True）；q 或 ESC 返回（False）。ESC 即时生效。"""
-        label = f"  [{msg}]  Enter 继续 · q/ESC 返回 / Enter=continue, q/ESC=back  "
+    def wait_key(msg="Press Enter to continue"):
+        """Wait for a single key: Enter continues (True); q or ESC returns (False). ESC is immediate."""
+        label = f"  [{msg}]  Enter continue · q/ESC back  "
         fd = -1
         old = None
         try:
@@ -364,7 +364,7 @@ class Shell:
             old = termios.tcgetattr(fd)
             tty.setcbreak(fd)
             mode = termios.tcgetattr(fd)
-            mode[3] &= ~termios.ECHO  # 不回显按键（Ctrl-C 仍可中断）
+            mode[3] &= ~termios.ECHO  # do not echo keys (Ctrl-C still interrupts)
             termios.tcsetattr(fd, termios.TCSADRAIN, mode)
         except (OSError, ValueError, termios.error):
             try:
@@ -387,8 +387,8 @@ class Shell:
             sys.stdout.flush()
 
     @staticmethod
-    def prompt(msg="按 Enter 继续 / Press Enter to continue"):
-        """等待按键：Enter 继续（True）；q 或 ESC 返回（False）。"""
+    def prompt(msg="Press Enter to continue"):
+        """Wait for a key: Enter continues (True); q or ESC returns (False)."""
         return Shell.wait_key(msg)
 
     @staticmethod

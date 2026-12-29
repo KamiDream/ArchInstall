@@ -1,4 +1,4 @@
-"""主界面底部的一行状态提示（步骤结果的展示位置，避免直接打印到终端）。"""
+"""Single-line status message at the bottom of the main UI."""
 
 
 class Status:

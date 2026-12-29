@@ -1,4 +1,4 @@
-"""普通终端（非 curses）下的 ANSI 着色。"""
+"""ANSI colors for plain terminals (non-curses)."""
 
 
 class Style:

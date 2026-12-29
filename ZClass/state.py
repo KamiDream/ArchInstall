@@ -1,11 +1,11 @@
-"""跨步骤共享的安装状态与分区辅助函数。"""
+"""Shared installer state and partition helpers."""
 
 MNT = "/mnt"
-MIN_ROOT = 10.0  # root 分区最小值（GiB）
+MIN_ROOT = 10.0  # minimum root partition size in GiB
 
 
 def part_dev(disk, num):
-    """构造分区设备路径：/dev/sda1、/dev/nvme0n1p1 等。"""
+    """Build a partition device path: /dev/sda1, /dev/nvme0n1p1, etc."""
     disk = str(disk)
     if any(key in disk for key in ("nvme", "mmcblk", "nbd", "loop")):
         return f"{disk}p{num}"
@@ -13,7 +13,7 @@ def part_dev(disk, num):
 
 
 def parse_gb(text):
-    """把 '1G' / '1.5G' / '1' 转成浮点 GiB；非法返回 None。"""
+    """Parse '1G' / '1.5G' / '1' into GiB float; return None if invalid."""
     if text is None:
         return None
     s = str(text).strip().upper()
@@ -29,7 +29,7 @@ def parse_gb(text):
 
 
 class InstallState:
-    """安装过程中各步骤共享的状态。"""
+    """State shared between installer steps."""
 
     disk = ""
     firmware = ""

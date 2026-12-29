@@ -1,4 +1,4 @@
-"""在 TUI 内执行一组任务并显示进度（命令输出不写到终端）。"""
+"""Run a list of tasks inside the TUI and show progress (output stays off the terminal)."""
 import contextlib
 import curses
 import threading
@@ -31,21 +31,21 @@ def _ok(res):
 
 
 class TaskView:
-    """逐条执行任务并在同主题风格的方框里显示状态：⏳ 进行中 / ✅ 成功 / ❌ 失败。
+    """Run tasks one by one in a themed panel: ⏳ running / ✅ success / ❌ failed.
 
-    任务内部可通过 Shell.quiet()/Shell.pacman() 执行的命令会实时把最新一行输出
-    回报到面板底部的「进度行」上（带 spinner 与耗时）。
+    Commands run via Shell.quiet() also report their last output line to the
+    progress area at the bottom of the panel (with spinner and elapsed time).
     """
 
     BRAND_PREFIX = _BRAND_PREFIX
     BRAND_LEFT = _BRAND_LEFT
     BRAND_RIGHT = _BRAND_RIGHT
-    _shared_stdscr = None  # 主界面调用 bind() 后复用该窗口
+    _shared_stdscr = None  # reused after the main UI calls bind()
 
     SPINNER = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
-    LOG_LINES = 5          # 进度区最多保留几行（不同包/阶段）
+    LOG_LINES = 5          # max lines kept in the progress area (different packages/phases)
     _log: ClassVar[deque] = deque(maxlen=LOG_LINES)
-    _suspended = False     # 终端交给外部程序（kitten / 安装脚本）期间暂停绘制
+    _suspended = False     # pause drawing while the terminal is handed to an external program
 
     @classmethod
     def clear_log(cls):
@@ -53,10 +53,11 @@ class TaskView:
 
     @staticmethod
     def _item_key(line):
-        """判断“这是同一个项目/阶段”的标识。
+        """Return an identifier for "the same package/phase".
 
-        pacman 的进度条宽度（[####] → [#####]）和百分比会变，不能拿来当标识，
-        否则同一个包会被反复当成新行，进度区就会上下乱跳。
+        pacman's progress-bar width ([####] -> [#####]) and percentage change, so
+        they cannot serve as the key; otherwise the same package would be treated
+        as a new line repeatedly and the progress area would jump around.
         """
         words = line.split()
         if not words:
@@ -67,22 +68,23 @@ class TaskView:
 
     @classmethod
     def progress(cls, text):
-        """由任务内部（通常是 Shell 的输出回调）调用，更新进度区。
+        """Called from tasks (usually Shell's output callback) to update the progress area.
 
-        同一个包/阶段的进度刷新（pacman 用 \\r 原地重绘）会替换最后一行，
-        不同包则往上追加，这样能同时看到多个下载项而不是只看到一条在跳。
+        A refreshed progress line for the same package/phase (pacman redraws in place
+        with \\r) replaces the last line; different packages append upward so several
+        downloads are visible at once.
         """
         line = " ".join((text or "").split())
         if not line:
             return
-        # pacman 的汇总/阶段行不是进度，放进来只会把其他行推来推去
+        # pacman summary/phase lines are not progress; they would only shuffle other lines
         low = line.lower()
         if low.startswith(("total", "packages (", ":: ")):
             return
         if cls._log and cls._item_key(cls._log[-1]) == cls._item_key(line):
             cls._log[-1] = line
             return
-        # 同一项目已存在（并行下载时可能交错）就地更新，不新增行也不移动位置
+        # Same item already exists (parallel downloads may interleave): update in place
         key = cls._item_key(line)
         for i in range(len(cls._log) - 1, -1, -1):
             if cls._item_key(cls._log[i]) == key:
@@ -97,9 +99,9 @@ class TaskView:
         self.hold = hold
         self.results = []
         self.current = None
-        self.started = 0.0          # 当前任务开始时间
-        self.total_start = 0.0      # 整个面板开始时间
-        self.stopping = False       # 收尾阶段禁止后台线程再画"运行中"
+        self.started = 0.0          # current task start time
+        self.total_start = 0.0      # whole panel start time
+        self.stopping = False       # during teardown, prevent the background thread from drawing "running"
         self.lock = threading.Lock()
         self.attr_ok = curses.A_BOLD
         self.attr_err = curses.A_BOLD
@@ -107,7 +109,7 @@ class TaskView:
         self.attr_brand_l = curses.A_BOLD
         self.attr_brand_r = curses.A_BOLD
 
-    # ── 颜色 ──
+    # ── Colors ──
     def _init_colors(self):
         if not curses.has_colors():
             return
@@ -130,7 +132,7 @@ class TaskView:
             except curses.error:
                 pass
 
-    # ── 绘制 ──
+    # ── Drawing ──
     def _put(self, y, x, text, attr=0):
         h, w = self.stdscr.getmaxyx()
         if y < 0 or y >= h or x >= w - 1:
@@ -142,7 +144,7 @@ class TaskView:
             pass
 
     def _draw(self, state, detail=""):
-        """重绘面板（加锁，避免后台 spinner 线程与主线程同时绘制）。"""
+        """Redraw the panel (locked so the spinner thread and main thread do not draw at once)."""
         if TaskView._suspended:
             return
         with self.lock:
@@ -171,7 +173,7 @@ class TaskView:
         self._put(3, 2, self.title, self.attr_sel)
 
         y = 5
-        # 任务多时开窗（以当前任务为中心），并给进度区留出几行
+        # Window tasks around the current one and reserve lines for the progress area
         reserve = min(TaskView.LOG_LINES, 4)
         avail = max(1, (h - 3) - y - reserve)
         if len(self.items) > avail:
@@ -200,11 +202,11 @@ class TaskView:
         if detail and y < h - 3:
             self._put(y + 1, 4, detail, self.attr_err)
 
-        # 进度区：最近几条输出（同一包原地刷新，不同包依次累积）
+        # Progress area: most recent output lines (same package refreshes in place)
         if state == "running" and self.current is not None:
             lines = list(TaskView._log)
             if not lines:
-                lines = ["连接中 … / starting …"]
+                lines = ["Starting …"]
             room = (h - 3) - (y + 1)
             if room > 0:
                 show = lines[-room:]
@@ -214,13 +216,13 @@ class TaskView:
 
         self._put(h - 2, 0, "═" * (w - 1))
         footer = {
-            "running": "执行中 … / running …",
-            "done": "✅ 完成 / done",
-            "failed": "❌ 失败 / failed · 按任意键返回 / press any key",
+            "running": "Running …",
+            "done": "✅ Done",
+            "failed": "❌ Failed · press any key",
         }[state]
         self._put(h - 1, 2, footer)
 
-        # 右下角（双实线下方）：spinner + 已耗时 / 总耗时
+        # Bottom-right (below the double rule): spinner + elapsed / total time
         if state == "running" and self.current is not None:
             spin = self.SPINNER[int(time.time() * 8) % len(self.SPINNER)]
             elapsed = int(time.time() - self.started) if self.started else 0
@@ -232,9 +234,9 @@ class TaskView:
             self._put(h - 1, max(0, w - len(tail) - 1), tail, self.attr_ok)
         s.refresh()
 
-    # ── 执行 ──
+    # ── Execution ──
     def _tick(self, stop):
-        """后台定时重绘，使 spinner / 进度行 / 耗时保持更新。"""
+        """Periodic background redraw to keep spinner / progress / elapsed time updated."""
         with contextlib.suppress(Exception):
             while not stop.wait(0.2):
                 if self.current is None or self.stopping:
@@ -275,7 +277,7 @@ class TaskView:
                     break
         finally:
             Shell.progress_hook = None
-        self.stopping = True    # 先让后台线程停下，避免和收尾画面抢着画
+        self.stopping = True    # stop the background thread before drawing the final frame
         self.current = None
         ok = bool(self.results) and all(r[0] for r in self.results)
         self._draw("done" if ok else "failed")
@@ -289,7 +291,7 @@ class TaskView:
                 pass
         return ok
 
-    # ── 对外接口 ──
+    # ── Public API ──
     @classmethod
     def bind(cls, stdscr):
         cls._shared_stdscr = stdscr
@@ -297,9 +299,10 @@ class TaskView:
     @classmethod
     @contextlib.contextmanager
     def terminal(cls):
-        """临时把终端交还给外部程序（如 kitten / 交互式安装脚本），结束后回到面板。
+        """Temporarily hand the terminal to an external program and come back to the panel.
 
-        期间必须暂停绘制，否则后台 spinner 线程会把面板画到对方的界面上。
+        Drawing must be suspended; otherwise the spinner thread would paint over
+        the other program's UI.
         """
         TaskView._suspended = True
         try:
@@ -320,10 +323,10 @@ class TaskView:
 
     @classmethod
     def run(cls, title, items, hold=0.6):
-        """逐条执行 items（[(label, callable)]），返回是否全部成功。
+        """Run items ([(label, callable)]) one by one; return whether all succeeded.
 
-        callable 返回 True/False，或 (bool, 失败说明)。
-        没有绑定主窗口时（脚本/测试）直接顺序执行，不画界面。
+        A callable returns True/False, or (bool, failure note).
+        Without a bound main window (scripts/tests) run sequentially with no UI.
         """
         stdscr = cls._shared_stdscr
         if stdscr is None:

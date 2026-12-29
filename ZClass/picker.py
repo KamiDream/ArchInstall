@@ -1,11 +1,11 @@
-"""通用可上下选择的列表控件（curses），供需要交互选择的步骤使用。"""
+"""Generic scrollable list widget (curses) for interactive steps."""
 import curses
 import unicodedata
 from typing import ClassVar
 
 
 def _trunc(s, cells):
-    """按显示宽度截断字符串，返回 (截断后文本, 实际占用宽度)。"""
+    """Truncate by display width; return (truncated text, used cells)."""
     used = 0
     out = []
     for ch in s:
@@ -18,14 +18,14 @@ def _trunc(s, cells):
 
 
 class FreeText(str):
-    """选择器返回的特殊值：用户想把输入的文字直接当命令用（Tab 或无匹配时 Enter）。"""
+    """Special value returned when the user wants the typed text used as a command (Tab or Enter with no match)."""
 
 
 class TextPrompt:
-    """单行文本输入框（Enter 确认、Esc 取消），用于问候语这类自由文本。
+    """Single-line text input (Enter confirms, Esc cancels).
 
-    和 Picker 用同一套共享窗口机制，避免嵌套 initscr/endwin。
-    返回输入的字符串（可能为空串）；取消返回 None。
+    Uses the same shared-window mechanism as Picker to avoid nested initscr/endwin.
+    Returns the entered string (may be empty); returns None on cancel.
     """
 
     SEQ: ClassVar = {
@@ -44,10 +44,10 @@ class TextPrompt:
         self.secret = secret
         self.text = initial
         self.pos = len(initial)
-        self.offset = 0          # 文本滚动偏移（按字符计）
+        self.offset = 0          # text scroll offset (in characters)
         self.attr_warn = curses.A_BOLD
 
-    # ── 绘制 ──
+    # ── Drawing ──
     def _put(self, y, x, text, attr=0, maxcells=None, fill=False):
         s = self.stdscr
         h, w = s.getmaxyx()
@@ -71,7 +71,7 @@ class TextPrompt:
         s.erase()
         h, w = s.getmaxyx()
         if h < 6 or w < 30:
-            self._put(0, 0, "窗口太小 / Terminal too small (need >= 30x6)", curses.A_BOLD)
+            self._put(0, 0, "Terminal too small (need >= 30x6)", curses.A_BOLD)
             s.refresh()
             return
 
@@ -86,12 +86,12 @@ class TextPrompt:
             y += 1
         y += 1
 
-        label = "密码 / Password >> " if self.secret else "输入 / Input >> "
+        label = "Password >> " if self.secret else "Input >> "
         self._put(y, 1, label, curses.A_BOLD)
-        # 标签含中文：列位置必须用显示宽度，不能用字符数
+        # label may contain non-ASCII: column position must use display width, not char count
         label_w = _trunc(label, 1 << 20)[1]
 
-        # 按显示宽度滚动，保证光标可见；密码模式用 • 掩码显示
+        # scroll by display width to keep the cursor visible; mask in password mode
         shown = "•" * len(self.text) if self.secret else self.text
         avail = max(4, w - 3 - label_w)
         while (self.offset < self.pos
@@ -107,10 +107,10 @@ class TextPrompt:
             pass
 
         self._put(h - 2, 0, "═" * (w - 1))
-        self._put(h - 1, 1, "Enter 保存  •  ←/→ 移动  •  Backspace 删除  •  Esc 取消")
+        self._put(h - 1, 1, "Enter save  •  ←/→ move  •  Backspace delete  •  Esc cancel")
         s.refresh()
 
-    # ── 方向键解析 ──
+    # ── Arrow key parsing ──
     def _read_escape(self):
         self.stdscr.timeout(15)
         seq = ""
@@ -159,7 +159,7 @@ class TextPrompt:
                     action = "enter"
                 elif ch in ("\x7f", "\x08"):
                     action = "back"
-                elif ch == "\x15":          # Ctrl-U 清空
+                elif ch == "\x15":          # Ctrl-U clear
                     self.text, self.pos, self.offset = "", 0, 0
                     continue
                 elif ch.isprintable():
@@ -197,7 +197,7 @@ class TextPrompt:
 
 
 def _wrap(s, cells):
-    """按显示宽度折行；保留原文，返回行列表。"""
+    """Wrap by display width while preserving content; return list of lines."""
     lines = []
     cur = []
     used = 0
@@ -214,12 +214,12 @@ def _wrap(s, cells):
 
 
 class Notice:
-    """简单提示框：标题 + 多行消息 + 返回按钮（与 Picker 同主题，无过滤栏）。"""
+    """Simple message box: title + multi-line message + back button (same theme as Picker)."""
 
     PAIR = 20
     PAIR_WARN = 21
 
-    def __init__(self, stdscr, title, lines, button="返回 / Back"):
+    def __init__(self, stdscr, title, lines, button="Back"):
         self.stdscr = stdscr
         self.title = title
         self.lines = lines
@@ -263,7 +263,7 @@ class Notice:
         s.erase()
         h, w = s.getmaxyx()
         if h < 6 or w < 30:
-            self._put(0, 0, "窗口太小 / Terminal too small (need >= 30x6)", curses.A_BOLD)
+            self._put(0, 0, "Terminal too small (need >= 30x6)", curses.A_BOLD)
             s.refresh()
             return
         y = 0
@@ -281,7 +281,7 @@ class Notice:
         self._put(y, 0, f" ▸ {self.button}", self._attr_sel(), maxcells=w - 1, fill=True)
         footer_y = h - 2
         self._put(footer_y, 0, "═" * (w - 1))
-        self._put(footer_y + 1, 1, "Enter 返回  •  Esc 返回")
+        self._put(footer_y + 1, 1, "Enter back  •  Esc back")
         s.refresh()
 
     def run(self):
@@ -314,28 +314,28 @@ class Notice:
 
 
 class Picker:
-    PAIR = 20  # 与主界面配色对错开
+    PAIR = 20  # separate from main UI color pairs
     PAIR_WARN = 21
-    last_query = ""  # 上一次选择器里的过滤词（供调用方记忆）
-    _shared_stdscr = None  # 主界面调用 bind() 后，选择器复用它，不嵌套 initscr/endwin
+    last_query = ""  # last filter query (remembered by callers)
+    _shared_stdscr = None  # reused by pickers after the main UI calls bind()
 
     def __init__(self, stdscr, title, items, initial=0, query="", allow_free=False,
                  subtitle="", notice="", show_filter=True, multi=False, preselected=None):
         self.stdscr = stdscr
         self.title = title
-        self.items = items  # [(主文本, 副文本), ...]
+        self.items = items  # [(primary text, secondary text), ...]
         self.query = query
         self.sel = 0
         self.offset = 0
-        self.want = initial  # 初次显示的条目（items 下标），过滤后重新定位
-        self.allow_free = allow_free  # 允许把输入内容当作“列表外的命令”
-        self.subtitle = subtitle  # 标题下的一行说明
-        self.notice = notice  # 黄色提示行（如“未找到该命令”）
-        self.show_filter = show_filter  # False 时隐藏过滤行并忽略文字输入
-        self.multi = multi  # True 时空格勾选/取消，Enter 返回勾选下标列表
+        self.want = initial  # initial item index; re-located after filtering
+        self.allow_free = allow_free  # allow typed text to be used as an out-of-list command
+        self.subtitle = subtitle  # one-line description under the title
+        self.notice = notice  # yellow notice line (e.g. "command not found")
+        self.show_filter = show_filter  # False hides the filter line and ignores text input
+        self.multi = multi  # True: Space toggles checks; Enter returns checked indexes
         self.checked: set[int] = set(preselected or ())
 
-    # ── 颜色 ──
+    # ── Colors ──
     def _init_colors(self):
         if not curses.has_colors():
             return
@@ -355,7 +355,7 @@ class Picker:
     def _attr_warn(self):
         return getattr(self, "attr_warn", curses.A_BOLD)
 
-    # ── 过滤 ──
+    # ── Filtering ──
     def _matches(self):
         q = self.query.lower()
         if not q:
@@ -366,13 +366,13 @@ class Picker:
                 out.append(i)
         return out
 
-    # ── 绘制 ──
+    # ── Drawing ──
     def _draw(self, matches):
         s = self.stdscr
         s.erase()
         h, w = s.getmaxyx()
         if h < 8 or w < 30:
-            self._put(0, 0, "窗口太小 / Terminal too small (need >= 30x8)", curses.A_BOLD)
+            self._put(0, 0, "Terminal too small (need >= 30x8)", curses.A_BOLD)
             s.refresh()
             return
 
@@ -383,7 +383,7 @@ class Picker:
             self._put(y, 1, self.subtitle)
             y += 1
         if self.show_filter:
-            prompt = "过滤 / Filter: "
+            prompt = "Filter: "
             self._put(y, 1, prompt + self.query + "_")
             count = f"{len(matches)}/{len(self.items)}"
             self._put(y, max(1, w - 2 - len(count)), count)
@@ -421,11 +421,11 @@ class Picker:
                           fill=(fi == self.sel))
         elif body_h > 0 and not self.notice:
             if self.allow_free and self.query.strip():
-                self._put(body_top, 1, f"无匹配，按 Enter/Tab 直接当命令用 / no match — Enter/Tab uses “{self.query.strip()}”",
+                self._put(body_top, 1, f"No match — Enter/Tab uses “{self.query.strip()}”",
                           curses.A_BOLD)
-                self._put(body_top + 1, 1, "也可输入完整路径（如 /usr/bin/xxx）/ a full path works too")
+                self._put(body_top + 1, 1, "A full path (e.g. /usr/bin/xxx) works too")
             else:
-                self._put(body_top, 1, "无匹配 / no match", curses.A_BOLD)
+                self._put(body_top, 1, "No match", curses.A_BOLD)
 
         if self.offset > 0:
             self._put(body_top, max(0, w - 2), "↑")
@@ -434,15 +434,15 @@ class Picker:
 
         self._put(footer_y, 0, "═" * (w - 1))
         if self.multi:
-            hint = "↑/↓ 选择  •  空格勾选/取消  •  Enter 确认  •  Esc 取消"
+            hint = "↑/↓ select  •  Space check/uncheck  •  Enter confirm  •  Esc cancel"
             if self.show_filter:
-                hint = "↑/↓ 选择  •  输入过滤  •  空格勾选/取消  •  Enter 确认  •  Esc 取消"
+                hint = "↑/↓ select  •  type to filter  •  Space check/uncheck  •  Enter confirm  •  Esc cancel"
         elif self.allow_free:
-            hint = "↑/↓ 选择  •  输入过滤  •  Tab 当命令用  •  Enter 确定  •  Esc 取消"
+            hint = "↑/↓ select  •  type to filter  •  Tab use as command  •  Enter ok  •  Esc cancel"
         elif self.show_filter:
-            hint = "↑/↓ 选择  •  输入过滤  •  Enter 确定  •  Esc 取消"
+            hint = "↑/↓ select  •  type to filter  •  Enter ok  •  Esc cancel"
         else:
-            hint = "↑/↓ 选择  •  Enter 确定  •  Esc 取消"
+            hint = "↑/↓ select  •  Enter ok  •  Esc cancel"
         self._put(footer_y + 1, 1, hint)
         s.refresh()
 
@@ -464,7 +464,7 @@ class Picker:
         except curses.error:
             pass
 
-    # ── 按键解析（不依赖 terminfo 的方向键翻译）──
+    # ── Key parsing (does not depend on terminfo arrow-key translation) ──
     SEQ: ClassVar[dict] = {
         "[A": "up", "OA": "up",
         "[B": "down", "OB": "down",
@@ -474,7 +474,7 @@ class Picker:
     }
 
     def _read_escape(self):
-        """ESC 之后读取并解析方向键序列；返回动作名，单独 ESC 返回 'esc'。"""
+        """Read and parse an arrow-key sequence after ESC; return action, or 'esc' for a lone ESC."""
         self.stdscr.timeout(15)
         seq = ""
         try:
@@ -496,7 +496,7 @@ class Picker:
             return "esc"
         return self.SEQ.get(seq)
 
-    # ── 主循环 ──
+    # ── Main loop ──
     def run(self):
         try:
             curses.curs_set(0)
@@ -514,7 +514,7 @@ class Picker:
             matches = self._matches()
             n = len(matches)
             if self.want is not None:
-                # 首次：把上次选中的条目映射到当前（可能已过滤的）列表位置
+                # First draw: map the previous selection to the current (possibly filtered) list
                 self.sel = matches.index(self.want) if self.want in matches else 0
                 self.want = None
             if n:
@@ -583,7 +583,7 @@ class Picker:
                 if self.multi:
                     if self.checked:
                         return sorted(self.checked)
-                    self.notice = "请至少勾选一项（Esc 取消）/ check at least one item (Esc to cancel)"
+                    self.notice = "Check at least one item (Esc to cancel)"
                 elif n:
                     return matches[self.sel]
                 elif self.allow_free and self.query.strip():
@@ -594,25 +594,25 @@ class Picker:
             elif action == "esc":
                 return None
 
-    # ── 对外接口 ──
+    # ── Public API ──
     @classmethod
     def bind(cls, stdscr):
-        """由主界面调用：让选择器复用主界面的窗口，避免嵌套 initscr/endwin 破坏终端状态。"""
+        """Called by the main UI: let pickers reuse the main window to avoid nested initscr/endwin."""
         cls._shared_stdscr = stdscr
 
     @classmethod
     def choose(cls, title, items, initial=0, query="", allow_free=False,
                subtitle="", notice="", show_filter=True, multi=False, preselected=None):
-        """弹出列表让用户上下选择；返回选中项下标、FreeText（输入内容当命令）或 None（取消）。
+        """Show a scrollable list; return selected index, FreeText (typed text as command), or None (cancel).
 
-        initial:    初次高亮的条目下标（用于「返回时记住上次选择」）
-        query:      初始过滤词（同样用于记忆）
-        allow_free: 允许按 Tab（或无匹配时 Enter）把输入内容当作列表外的命令
-        subtitle:   标题下方的说明行（显示在列表界面里，不直接打印到终端）
-        notice:     黄色提示行（如“未找到命令”）；用户修改输入后自动清除
-        multi:      True 时显示复选框，空格切换勾选，Enter 返回已勾选下标列表
-        preselected: multi=True 时初始勾选的下标集合
-        调用后可从 Picker.last_query 取到本次的过滤词。
+        initial:     initially highlighted item index (remembers the last selection)
+        query:      initial filter text (also remembered)
+        allow_free: allow Tab (or Enter with no match) to use typed text as an out-of-list command
+        subtitle:   description line under the title (shown inside the UI)
+        notice:     yellow notice line (e.g. "command not found"); cleared when the query changes
+        multi:      True shows checkboxes; Space toggles; Enter returns checked indexes
+        preselected: initial checked indexes when multi=True
+        After the call, Picker.last_query holds the filter text.
         """
         if cls._shared_stdscr is not None:
             return cls._choose_shared(cls._shared_stdscr, title, items, initial, query,
@@ -622,8 +622,8 @@ class Picker:
                                       subtitle, notice, show_filter, multi, preselected)
 
     @classmethod
-    def message(cls, title, lines, button="返回 / Back"):
-        """弹出简单提示框（无过滤栏），Enter/Esc/q 返回。"""
+    def message(cls, title, lines, button="Back"):
+        """Show a simple message box (no filter bar); Enter/Esc/q returns."""
         if isinstance(lines, str):
             lines = lines.splitlines()
         if cls._shared_stdscr is not None:
@@ -655,7 +655,7 @@ class Picker:
 
     @classmethod
     def prompt(cls, title, initial="", subtitle="", notice="", secret=False):
-        """弹出单行输入框；返回输入的文本（可能为空串），取消返回 None。"""
+        """Show a single-line input box; return the text (may be empty), or None on cancel."""
         if cls._shared_stdscr is not None:
             stdscr = cls._shared_stdscr
             try:
@@ -689,13 +689,13 @@ class Picker:
 
     @classmethod
     def secret(cls, title, subtitle="", notice=""):
-        """弹出密码输入框（掩码显示）；返回密码字符串，取消返回 None。"""
+        """Show a password input box (masked); return the password, or None on cancel."""
         return cls.prompt(title, initial="", subtitle=subtitle, notice=notice, secret=True)
 
     @classmethod
     def _choose_shared(cls, stdscr, title, items, initial, query, allow_free, subtitle, notice,
                        show_filter=True, multi=False, preselected=None):
-        """复用主界面窗口：步骤里已经 endwin 过，这里 reset 进来，结束再 endwin 回去。"""
+        """Reuse the main window: steps already called endwin(), so reset then endwin again."""
         try:
             curses.reset_prog_mode()
             stdscr.clear()
@@ -721,7 +721,7 @@ class Picker:
     @classmethod
     def _choose_standalone(cls, title, items, initial, query, allow_free, subtitle, notice,
                            show_filter=True, multi=False, preselected=None):
-        """没有主界面时自己开一块屏幕（脚本/测试用）。"""
+        """No main UI: open a screen of our own (scripts/tests)."""
         holder = {}
 
         def main(stdscr):

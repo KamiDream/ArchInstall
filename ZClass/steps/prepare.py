@@ -1,4 +1,4 @@
-"""安装准备步骤：风险确认与依赖检查、选择磁盘与引导。"""
+"""Preparation steps: risk disclaimer, prerequisites, disk and bootloader selection."""
 import os
 import shutil
 
@@ -18,35 +18,33 @@ class PrepareSteps:
 
     @staticmethod
     def risk_and_prereqs():
-        notice("风险声明 / Risk Disclaimer", [
-            "⚠️  警告：即将执行破坏性操作 / WARNING: DESTRUCTIVE OPERATIONS AHEAD",
+        notice("Risk Disclaimer", [
+            "⚠️  WARNING: DESTRUCTIVE OPERATIONS AHEAD",
             "",
-            "本程序会对磁盘执行不可逆操作，包括：",
-            "  • 擦除分区表 / wiping partition tables",
-            "  • 创建新分区 / creating new partitions",
-            "  • 格式化分区（销毁所有现有数据）/ formatting partitions",
+            "This installer performs IRREVERSIBLE operations on your disk, including:",
+            "  • wiping partition tables",
+            "  • creating new partitions",
+            "  • formatting partitions (destroying all existing data)",
             "",
-            "继续即表示您已：",
-            "  • 备份所有重要数据 / backed up all important data",
-            "  • 了解相关风险 / understood the risks",
-            "  • 自行承担全部责任 / accept full responsibility",
-            "  • 作者不承担任何责任 / authors bear no liability whatsoever",
+            "By proceeding, you acknowledge that:",
+            "  • you have BACKED UP all important data",
+            "  • you understand the risks involved",
+            "  • you accept FULL RESPONSIBILITY for any data loss or damage",
+            "  • THE AUTHOR(S) BEAR NO LIABILITY WHATSOEVER",
         ])
-        if not confirm("是否继续安装？/ Proceed with installation?",
-                       "默认不继续，需明确选择「是」/ default is No"):
+        if not confirm("Proceed with installation?", "Defaults to No — choose Yes to continue"):
             return CANCELLED
 
         if os.geteuid() != 0:
-            return fail("权限检查 / Permission check", [
-                "必须以 root 身份运行 / must be run as root"])
+            return fail("Permission Check", ["This installer must be run as root"])
 
         missing = [cmd for cmd in REQUIRED_TOOLS if not shutil.which(cmd)]
         if missing:
-            return fail("依赖检查 / Prerequisites", [
-                f"缺少必需命令 / missing required commands: {' '.join(missing)}",
-                "请在 Arch Linux 安装环境中运行。"])
+            return fail("Prerequisites", [
+                f"Missing required commands: {' '.join(missing)}",
+                "Please run inside an Arch Linux install environment."])
 
-        Status.set("✅ 风险已确认，依赖检查通过 / risk acknowledged, prerequisites ok")
+        Status.set("✅ Risk acknowledged, prerequisites OK")
         return True
 
     @classmethod
@@ -65,12 +63,12 @@ class PrepareSteps:
             rows.append((f"{name}  {size}", model))
 
         if not rows:
-            return fail("选择磁盘 / Select Disk", ["未找到任何磁盘 / no disks found"])
+            return fail("Select Disk", ["No disks found"])
 
         idx = Picker.choose(
-            "选择目标磁盘 / Select target disk", rows,
+            "Select target disk", rows,
             initial=min(cls._last_disk_idx, len(rows) - 1),
-            subtitle="↑/↓ 选择磁盘后按 Enter / choose the disk to install on")
+            subtitle="Use ↑/↓ to choose a disk, Enter to confirm")
         if not isinstance(idx, int):
             return CANCELLED
         cls._last_disk_idx = idx
@@ -79,13 +77,13 @@ class PrepareSteps:
         firmware = "uefi" if os.path.isdir("/sys/firmware/efi") else "bios"
         if firmware == "uefi":
             boot_rows = [
-                ("systemd-boot", "最小、快速，仅 UEFI（推荐）/ minimal, fast, UEFI only (recommended)"),
-                ("GRUB", "功能丰富，支持快照、主题、LUKS / feature-rich, snapshots, themes, LUKS"),
+                ("systemd-boot", "Minimal, fast, UEFI only (recommended)"),
+                ("GRUB", "Feature-rich: snapshots, themes, LUKS support"),
             ]
             bidx = Picker.choose(
-                "选择引导加载程序 / Select bootloader", boot_rows,
+                "Select bootloader", boot_rows,
                 initial=min(cls._last_bootloader_idx, len(boot_rows) - 1),
-                subtitle=f"固件 / Firmware: {firmware.upper()} · 目标磁盘 / Disk: {disk}")
+                subtitle=f"Firmware: {firmware.upper()} · Disk: {disk}")
             if not isinstance(bidx, int):
                 return CANCELLED
             cls._last_bootloader_idx = bidx
@@ -104,5 +102,5 @@ class PrepareSteps:
             InstallState.root_part = ""
             InstallState.home_part = ""
 
-        Status.set(f"✅ 目标磁盘 / Disk: {disk} · {firmware.upper()} · {bootloader}")
+        Status.set(f"✅ Disk: {disk} · {firmware.upper()} · {bootloader}")
         return True

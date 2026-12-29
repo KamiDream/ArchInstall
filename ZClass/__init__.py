@@ -1,2 +1,2 @@
 # ruff: noqa: N999
-"""ArchInstall — 包初始化。"""
+"""ArchInstall — package init."""

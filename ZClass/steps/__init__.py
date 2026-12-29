@@ -1,2 +1,2 @@
 # ruff: noqa: N999
-"""各分类的步骤实现（每个分类一个类）。"""
+"""Step implementations grouped by category."""

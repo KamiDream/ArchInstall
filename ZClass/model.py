@@ -1,8 +1,8 @@
-"""步骤与分类的数据模型。"""
+"""Data model for steps and categories."""
 
 
 class _Cancelled:
-    """步骤被用户主动取消（不是失败）：不标记完成，也不等待按键。"""
+    """Step cancelled by the user (not a failure): do not mark done or wait for a key."""
 
     def __bool__(self):
         return False
@@ -27,4 +27,4 @@ class Category:
         self.warning = warning or []
         self.dividers = dividers or set()
         self.completed = [False] * len(steps)
-        self.selected = 0  # 记住本分类上次高亮的步骤位置
+        self.selected = 0  # remember last highlighted step in this category

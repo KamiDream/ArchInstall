@@ -1,4 +1,4 @@
-"""curses 两栏界面（类似 yazi：左分类导航 / 右步骤内容）。"""
+"""curses two-pane UI (yazi-like: categories on the left, steps on the right)."""
 import curses
 import unicodedata
 
@@ -17,11 +17,11 @@ class UI:
         self.categories = categories
         self.color = curses.has_colors()
         self.bright_brand = True
-        self.main_sel = 0  # 记住主菜单上次高亮的分类位置
-        Picker.bind(stdscr)  # 步骤内弹出选择器时复用本窗口
-        TaskView.bind(stdscr)  # 步骤内展示任务进度时复用本窗口
+        self.main_sel = 0  # remember last highlighted category
+        Picker.bind(stdscr)  # reuse this window for pickers inside steps
+        TaskView.bind(stdscr)  # reuse this window for task panels inside steps
 
-    # ── 颜色 ──
+    # ── Colors ──
     def init_colors(self):
         if not self.color:
             return
@@ -31,12 +31,12 @@ class UI:
             bg = -1
         except curses.error:
             bg = curses.COLOR_BLACK
-        curses.init_pair(1, curses.COLOR_CYAN, bg)     # 选中高亮
+        curses.init_pair(1, curses.COLOR_CYAN, bg)     # selection highlight
         curses.init_pair(2, curses.COLOR_MAGENTA, bg)
-        curses.init_pair(3, curses.COLOR_YELLOW, bg)   # 警告
-        curses.init_pair(4, curses.COLOR_GREEN, bg)    # 完成
-        curses.init_pair(5, curses.COLOR_RED, bg)      # 错误
-        # 品牌色：Kami 淡蓝 / Dream 淡粉
+        curses.init_pair(3, curses.COLOR_YELLOW, bg)   # warning
+        curses.init_pair(4, curses.COLOR_GREEN, bg)    # done
+        curses.init_pair(5, curses.COLOR_RED, bg)      # error
+        # Brand colors: Kami light blue / Dream light magenta
         if curses.COLORS >= 256:
             curses.init_pair(6, 12, bg)   # bright blue
             curses.init_pair(7, 13, bg)   # bright magenta
@@ -59,7 +59,7 @@ class UI:
             a |= curses.A_BOLD
         return a
 
-    # ── 宽字符友好的绘制：按显示宽度截断/写入 ──
+    # ── Wide-character-safe drawing: truncate by display width ──
     def _trunc(self, s, cells):
         used = 0
         out = []
@@ -86,9 +86,9 @@ class UI:
         except curses.error:
             pass
 
-    # ── 品牌标题（供主界面与启动页共用）──
+    # ── Brand title (shared by main UI and splash) ──
     def draw_brand(self, y):
-        """在 y 行绘制 ArchInstall_KamiDream（Kami 淡蓝 / Dream 淡粉）。"""
+        """Draw ArchInstall_KamiDream at row y (Kami blue / Dream magenta)."""
         prefix = BRAND_PREFIX
         self.putw(y, 2, prefix, curses.A_BOLD)
         px = 2 + self._trunc(prefix, 10 ** 6)[1]
@@ -96,12 +96,12 @@ class UI:
         px += self._trunc(BRAND_LEFT, 10 ** 6)[1]
         self.putw(y, px, BRAND_RIGHT, self.brand_attr(7))
 
-    # ── 启动页（sudo 请求 / 错误提示）──
+    # ── Splash screen (sudo prompt / error notice) ──
     def draw_splash(self, msg="", error=False, secret=None):
-        """同一套主题风格的启动画面。
+        """Themed splash screen.
 
-        secret=None  普通启动/错误页（error=True 时提示按键退出）
-        secret=""    密码输入页（掩码显示），Enter 确认、Esc 取消
+        secret=None  normal start/error page (error=True waits for a key)
+        secret=""    password entry page (masked); Enter confirms, Esc cancels
         """
         self.stdscr.erase()
         h, w = self.stdscr.getmaxyx()
@@ -114,7 +114,7 @@ class UI:
         self.draw_brand(1)
         self.putw(2, 0, "=" * (w - 1))
 
-        title = "ArchInstall — Arch Linux 安装器 / Installer"
+        title = "ArchInstall — Arch Linux Installer"
         self.putw(4, max(1, (w - self._trunc(title, 10 ** 6)[1]) // 2), title,
                   self.attr(3, curses.A_BOLD))
         if msg:
@@ -122,28 +122,28 @@ class UI:
             self.putw(6, max(1, (w - self._trunc(msg, 10 ** 6)[1]) // 2), msg, attr)
 
         if secret is not None:
-            label = "sudo 密码 / password: "
+            label = "sudo password: "
             line = label + "•" * len(secret)
             width = self._trunc(line, 10 ** 6)[1]
             x = max(1, (w - width) // 2)
             self.putw(8, x, line, curses.A_BOLD)
-            try:  # 把光标放到输入末尾，方便看出正在输入
+            try:  # place cursor at the end of input
                 self.stdscr.move(8, x + width)
             except curses.error:
                 pass
 
         self.putw(h - 2, 0, "═" * (w - 1))
         if secret is not None:
-            hint = "Enter 确认 · Esc 取消 / Enter=ok, Esc=cancel"
+            hint = "Enter confirm · Esc cancel"
         elif error:
-            hint = "按任意键退出 / press any key to exit"
+            hint = "Press any key to exit"
         else:
-            hint = "启动中 … / starting …"
+            hint = "Starting …"
         self.putw(h - 1, 2, hint)
         self.stdscr.refresh()
 
     def ask_sudo(self, msg, error=False):
-        """在启动页内输入 sudo 密码（掩码）；返回密码字符串，Esc 返回 None。"""
+        """Prompt for the sudo password on the splash screen (masked); Esc returns None."""
         secret = ""
         try:
             curses.curs_set(1)
@@ -176,32 +176,32 @@ class UI:
             except curses.error:
                 pass
 
-    # ── 两栏界面：左分类导航 / 右步骤内容（类似 yazi）──
+    # ── Two-pane UI: categories on the left, steps on the right (yazi-like) ──
     def draw_twopane(self, cat_idx, focus):
         self.stdscr.erase()
         h, w = self.stdscr.getmaxyx()
         cats = self.categories
         if h < 10 or w < 42:
-            self.putw(0, 0, "窗口太小 / Terminal too small (need >= 42x10)", self.attr(5))
-            self.putw(1, 0, "请放大窗口 / please enlarge the window  ·  q 退出 / quit")
+            self.putw(0, 0, "Terminal too small (need >= 42x10)", self.attr(5))
+            self.putw(1, 0, "Please enlarge the window  ·  q quit")
             self.stdscr.refresh()
             return
         y = 0
-        # logo 上方一条 (=)，下方一条 (=)
+        # rule (=) above and below the brand
         self.putw(y, 0, "=" * (w - 1)); y += 1
-        # 标题：ArchInstall_KamiDream（Kami 淡蓝 / Dream 淡粉）
+        # title: ArchInstall_KamiDream (Kami blue / Dream magenta)
         self.draw_brand(y)
         y += 1
         self.putw(y, 0, "=" * (w - 1)); y += 1
         body_top = y
         footer_y = max(body_top + 1, h - 2)
 
-        # 左栏宽度：按完整标题（含 ▸ ✓ 前缀）自适应，稍宽松，为右栏保留空间
+        # Left column width: fit full titles including the ▸ ✓ prefix, with margin
         maxw = 0
         for c in cats:
             _, tw = self._trunc(c.title, 10 ** 6)
             maxw = max(maxw, tw)
-        # 标签形如 "▸ ✓ 标题"，前缀宽 4；再加点边距
+        # Label format: "▸ ✓ Title"; prefix width 4 plus padding
         L = min(maxw + 4 + 3, max(24, w - 34))
         L = max(20, L)
         ly = body_top
@@ -226,7 +226,7 @@ class UI:
         for yy in range(body_top, footer_y):
             self.putw(yy, L - 1, "│")
 
-        # 右栏
+        # Right pane
         cat = cats[cat_idx]
         rx = L
         ry = body_top
@@ -262,14 +262,14 @@ class UI:
         if Status.message:
             self.putw(footer_y + 1, 2, Status.message, self.attr(4, curses.A_BOLD))
         elif focus == "left":
-            hint = "↑/↓ 选择分类  •  →/Enter 进入  •  q 退出"
+            hint = "↑/↓ categories  •  →/Enter enter  •  q quit"
             self.putw(footer_y + 1, 2, hint)
         else:
-            hint = "↑/↓ 选择步骤  •  Enter 执行  •  ←/Esc 返回分类  •  q 退出"
+            hint = "↑/↓ steps  •  Enter run  •  ←/Esc back  •  q quit"
             self.putw(footer_y + 1, 2, hint)
         self.stdscr.refresh()
 
-    # ── 执行单个步骤（退出 curses 回到普通终端）──
+    # ── Execute a single step (leave curses and return to the terminal) ──
     def execute_step(self, cat, si):
         step = cat.steps[si]
         curses.def_prog_mode()
@@ -278,31 +278,31 @@ class UI:
         try:
             result = step.func()
         except KeyboardInterrupt:
-            print("\n  ⚠️  已被用户中断 / Interrupted by user.")
+            print("\n  ⚠️  Interrupted by user.")
             result = False
         except Exception as e:  # noqa: BLE001
-            print(Style.red_bold(f"\n  ❌ 异常 / Exception: {e}"))
+            print(Style.red_bold(f"\n  ❌ Exception: {e}"))
             result = False
 
         if result is CANCELLED:
-            # 用户主动取消：直接回菜单，不标记完成、不等待按键
-            Status.set(f"↩️  已取消 / Cancelled: {step.title}")
+            # user cancelled: return to menu without marking done or waiting
+            Status.set(f"↩️  Cancelled: {step.title}")
         elif result:
             cat.completed[si] = True
             if not Status.message:
-                Status.set(f"✅ 完成 / Done: {step.title}")
+                Status.set(f"✅ Done: {step.title}")
         else:
-            # 失败需要用户注意，保留终端输出并等待按键
+            # failure needs attention: keep terminal output and wait for a key
             print()
             print(Style.red_bold(f"  ❌ Step {si+1} failed: {step.title}"))
             print()
             try:
-                Shell.wait_key("按 Enter 返回菜单 / Press Enter to return")
+                Shell.wait_key("Press Enter to return to menu")
             except (EOFError, KeyboardInterrupt):
                 pass
         curses.reset_prog_mode()
-        # 步骤内部可能嵌入过额外窗口（如 Picker 的 curses.wrapper），
-        # 退出时会关掉 keypad、留下非阻塞 timeout，这里恢复主界面状态
+        # Steps may have embedded extra windows (e.g. Picker's curses.wrapper);
+        # closing them disables keypad and leaves a non-blocking timeout. Restore UI state.
         try:
             self.stdscr.keypad(True)
             self.stdscr.timeout(-1)
@@ -312,7 +312,7 @@ class UI:
         self.stdscr.clear()
         self.stdscr.refresh()
 
-    # ── 主循环（两栏交互）──
+    # ── Main loop (two-pane interaction) ──
     def run(self):
         cats = self.categories
         n = len(cats)
@@ -325,9 +325,9 @@ class UI:
             self.main_sel = cat_idx
             self.draw_twopane(cat_idx, focus)
             key = self.stdscr.getch()
-            Status.clear()  # 任意按键后清除底部提示
+            Status.clear()  # clear status line on any key
 
-            # 窗口缩放：刷新行列数并重绘
+            # Terminal resize: refresh dimensions and redraw
             if key == curses.KEY_RESIZE:
                 try:
                     curses.update_lines_cols()
