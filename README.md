@@ -42,8 +42,8 @@ python3 archinstall.py
 
 > ⚠️ **注意 / Note**：
 >
-> - 启动后会进入主题风格的启动页（`ArchInstall_KamiDream` 品牌 + `═` 分隔线），自动检查 root 权限与必需命令。
->   Starts with a **branded splash screen** (`ArchInstall_KamiDream` + `═` rules) and checks root privileges and required tools.
+> - 启动后会进入主题风格的启动页（`ArchInstall_KamiDream` 品牌 + `═` 分隔线），自动检查 root 权限与必需命令；检查完成后在启动页显示破坏性操作警告，按 `Enter` 即视为同意风险并继续，`q`/`Esc` 退出。
+>   Starts with a **branded splash screen** (`ArchInstall_KamiDream` + `═` rules) and checks root privileges and required tools; then shows the destructive-operation warning on the splash screen — press `Enter` to accept the risk and continue, `q`/`Esc` to quit.
 > - 主界面为两栏布局：左侧 ↑/↓ 选择分类，→/Enter 进入；右侧 ↑/↓ 选择步骤，Enter 执行，←/Esc 返回分类，`q` 退出。
 >   Two-pane layout: pick a **category** on the left with ↑/↓ + Enter; pick a **step** on the right with ↑/↓ + Enter, ←/Esc goes back, `q` quits.
 > - 选择器、输入框、确认框、任务进度面板均为 curses 界面内绘制，命令输出不会刷到终端。
@@ -51,8 +51,8 @@ python3 archinstall.py
 > - 破坏性操作默认选中「否 / No」，需要明确选择「是 / Yes」才会继续。
 >   Destructive operations default to **No** and require explicitly choosing **Yes**.
 
-建议按分类顺序执行：**安装准备 → 磁盘安装 → 系统配置 → 用户设置**；需要更新脚本本体时，可使用 **更新 ArchInstall** 分类。
-Suggested order: **Preparation → Disk Setup → System Setup → User Settings**; use **Update ArchInstall** to update the script itself.
+建议按分类顺序执行：**磁盘安装 → 系统配置 → 用户设置**；需要更新脚本本体时，可使用 **更新 ArchInstall** 分类。
+Suggested order: **Disk Setup → System Setup → User Settings**; use **Update ArchInstall** to update the script itself.
 
 ---
 
@@ -75,18 +75,11 @@ Suggested order: **Preparation → Disk Setup → System Setup → User Settings
 | `ZClass/app.py` | 启动检查与进入界面 |
 | `ZClass/steps/*.py` | 各分类步骤实现 |
 
-### 🧱 安装准备 / Preparation
+### 💽 磁盘安装 / Disk Setup
 
-实现见 `ZClass/steps/prepare.py`。
+实现见 `ZClass/steps/disk.py`。
 
-#### Step 1: 风险确认与依赖检查 / Risk Disclaimer & Prerequisites
-
-| 操作 / Action | 说明 / Description |
-| --- | --- |
-| ⚠️ 风险声明 / Risk disclaimer | 展示破坏性操作警告，默认选择「否 / No」；需明确确认后继续 |
-| 🔐 权限与依赖检查 / Permission & prerequisites | 检查 `root` 身份以及 `lsblk`、`sgdisk`、`mkfs.fat`、`mkfs.btrfs`、`mkswap`、`parted`、`bc`、`btrfs` 等命令 |
-
-#### Step 2: 选择磁盘、固件与引导 / Select Disk, Firmware & Bootloader
+#### Step 1: 选择磁盘、固件与引导 / Select Disk, Firmware & Bootloader
 
 | 操作 / Action | 说明 / Description |
 | --- | --- |
@@ -94,11 +87,7 @@ Suggested order: **Preparation → Disk Setup → System Setup → User Settings
 | 🔍 自动识别固件 / Detect firmware | `/sys/firmware/efi` 存在则为 UEFI，否则为 BIOS |
 | 🚀 选择引导程序 / Select bootloader | UEFI：`systemd-boot`（默认推荐）或 `GRUB`；BIOS：仅 `GRUB` |
 
-### 💽 磁盘安装 / Disk Setup
-
-实现见 `ZClass/steps/disk.py`。
-
-#### Step 3: 安装与分区（格式化并挂载）/ Install & Partition (Format & Mount)
+#### Step 2: 安装与分区（格式化并挂载）/ Install & Partition (Format & Mount)
 
 | 操作 / Action | 说明 / Description |
 | --- | --- |
@@ -123,7 +112,7 @@ Suggested order: **Preparation → Disk Setup → System Setup → User Settings
 
 实现见 `ZClass/steps/system.py`。
 
-#### Step 4: 安装基础系统 / Install Base System (Timezone, Locale)
+#### Step 3: 安装基础系统 / Install Base System (Timezone, Locale)
 
 | 操作 / Action | 说明 / Description |
 | --- | --- |
@@ -162,20 +151,20 @@ Suggested order: **Preparation → Disk Setup → System Setup → User Settings
 
 `pacstrap` 失败时任务面板停在该步骤并给出原因，可返回菜单重试。
 
-#### Step 5: 配置主机名 / Configure Hostname
+#### Step 4: 配置主机名 / Configure Hostname
 
 | 操作 / Action | 说明 / Description |
 | --- | --- |
 | 🏷️ 设置主机名 / Set hostname | 默认 `archlinux`，可自定义；写入 `/mnt/etc/hostname` 与 `/mnt/etc/hosts` |
 
-#### Step 6: 安装引导加载程序 / Install Bootloader
+#### Step 5: 安装引导加载程序 / Install Bootloader
 
 | 操作 / Action | 说明 / Description |
 | --- | --- |
 | 🚀 systemd-boot | `bootctl install`，写入 Zen 默认、LTS 备用的启动项（含 `root=PARTUUID=... rootflags=subvol=@`）与 `loader.conf` |
 | 🚀 GRUB | UEFI：`grub-install --target=x86_64-efi`；BIOS：`grub-install --target=i386-pc`；随后 `grub-mkconfig` |
 
-#### Step 7: 启用系统服务 / Enable Services (initramfs + sudo)
+#### Step 6: 启用系统服务 / Enable Services (initramfs + sudo)
 
 | 操作 / Action | 说明 / Description |
 | --- | --- |
@@ -188,13 +177,13 @@ Suggested order: **Preparation → Disk Setup → System Setup → User Settings
 
 实现见 `ZClass/steps/user.py`。
 
-#### Step 8: 设置 root 密码 / Set Root Password
+#### Step 7: 设置 root 密码 / Set Root Password
 
 | 操作 / Action | 说明 / Description |
 | --- | --- |
 | 🔐 设置密码 / Set password | 可选跳过；两次掩码输入确认后通过 `arch-chroot /mnt chpasswd` 设置，密码不得为空 |
 
-#### Step 9: 创建普通用户并完成 / Create User & Finish (Reboot)
+#### Step 8: 创建普通用户并完成 / Create User & Finish (Reboot)
 
 | 操作 / Action | 说明 / Description |
 | --- | --- |

@@ -1,4 +1,4 @@
-"""Application flow: splash screen, root/tool checks, and curses UI startup."""
+"""Application flow: splash screen, root/tool checks, risk acceptance and curses UI startup."""
 import curses
 import locale
 import os
@@ -10,6 +10,18 @@ from .ui import UI
 
 REQUIRED_TOOLS = ("lsblk", "sgdisk", "mkfs.fat", "mkfs.btrfs", "mkswap", "parted", "bc", "btrfs")
 
+RISK_LINES = [
+    "⚠️  WARNING: DESTRUCTIVE OPERATIONS AHEAD",
+    "",
+    "This installer will erase partition tables, create new partitions",
+    "and format disks. ALL existing data will be permanently lost.",
+    "",
+    "By pressing Enter you acknowledge that:",
+    "  • you have backed up all important data",
+    "  • you understand the risks and accept full responsibility",
+    "  • the authors bear no liability whatsoever",
+]
+
 
 class App:
     @staticmethod
@@ -18,6 +30,25 @@ class App:
             if not Shell.which(cmd):
                 return cmd
         return ""
+
+    @staticmethod
+    def _confirm_risk(ui, stdscr):
+        """Show the risk warning on the splash screen; Enter accepts, q/Esc declines."""
+        ui.draw_splash(lines=RISK_LINES,
+                       hint="Enter accept the risk and continue · q/Esc quit")
+        while True:
+            try:
+                ch = stdscr.get_wch()
+            except curses.error:
+                continue
+            if isinstance(ch, int):
+                if ch == curses.KEY_ENTER:
+                    return True
+                continue
+            if ch in ("\n", "\r"):
+                return True
+            if ch in ("q", "Q", "\x1b"):
+                return False
 
     def _curses_main(self, stdscr):
         curses.curs_set(0)
@@ -52,6 +83,8 @@ class App:
             stdscr.timeout(-1)
         except curses.error:
             pass
+        if not self._confirm_risk(ui, stdscr):
+            return 0
         ui.run()
         return 0
 

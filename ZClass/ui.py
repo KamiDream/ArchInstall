@@ -96,12 +96,30 @@ class UI:
         px += self._trunc(BRAND_LEFT, 10 ** 6)[1]
         self.putw(y, px, BRAND_RIGHT, self.brand_attr(7))
 
-    # ── Splash screen (sudo prompt / error notice) ──
-    def draw_splash(self, msg="", error=False, secret=None):
+    # ── Splash screen (sudo prompt / error notice / risk warning) ──
+    def wrap(self, s, cells):
+        """Wrap text by display width; return list of lines."""
+        lines = []
+        cur = []
+        used = 0
+        for ch in s:
+            cw = 2 if unicodedata.east_asian_width(ch) in ("W", "F") else 1
+            if used + cw > cells and cur:
+                lines.append("".join(cur))
+                cur = []
+                used = 0
+            cur.append(ch)
+            used += cw
+        lines.append("".join(cur))
+        return lines or [""]
+
+    def draw_splash(self, msg="", error=False, secret=None, lines=None, hint=None):
         """Themed splash screen.
 
         secret=None  normal start/error page (error=True waits for a key)
         secret=""    password entry page (masked); Enter confirms, Esc cancels
+        lines        optional multi-line warning body
+        hint         optional footer hint (overrides the default)
         """
         self.stdscr.erase()
         h, w = self.stdscr.getmaxyx()
@@ -117,7 +135,19 @@ class UI:
         title = "ArchInstall — Arch Linux Installer"
         self.putw(4, max(1, (w - self._trunc(title, 10 ** 6)[1]) // 2), title,
                   self.attr(3, curses.A_BOLD))
-        if msg:
+        if lines:
+            y = 6
+            maxcells = max(10, w - 6)
+            for raw in lines:
+                for seg in self.wrap(raw, maxcells):
+                    if y >= h - 3:
+                        break
+                    width = self._trunc(seg, 10 ** 6)[1]
+                    self.putw(y, max(1, (w - width) // 2), seg, self.attr(3))
+                    y += 1
+                if y >= h - 3:
+                    break
+        elif msg:
             attr = self.attr(5, curses.A_BOLD) if error else self.attr(4, curses.A_BOLD)
             self.putw(6, max(1, (w - self._trunc(msg, 10 ** 6)[1]) // 2), msg, attr)
 
@@ -133,13 +163,15 @@ class UI:
                 pass
 
         self.putw(h - 2, 0, "═" * (w - 1))
-        if secret is not None:
-            hint = "Enter confirm · Esc cancel"
+        if hint:
+            footer = hint
+        elif secret is not None:
+            footer = "Enter confirm · Esc cancel"
         elif error:
-            hint = "Press any key to exit"
+            footer = "Press any key to exit"
         else:
-            hint = "Starting …"
-        self.putw(h - 1, 2, hint)
+            footer = "Starting …"
+        self.putw(h - 1, 2, footer)
         self.stdscr.refresh()
 
     def ask_sudo(self, msg, error=False):
