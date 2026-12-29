@@ -33,24 +33,22 @@
 
 ## 🚀 使用方法 / Usage
 
-### 自定义 ISO（免准备）/ Custom ISO (zero setup)
+### ⭐ 推荐：直接构建自定义 ISO / Recommended: Build Custom ISO
 
-在自己的 Arch Linux 主机上构建一个内置本项目的 Live ISO：
+测试时推荐直接在自己的 Arch Linux 主机上生成一个内置本项目的 Live ISO，之后每次只需启动该 ISO，不需要再手动 reflector / pacman -Sy / git clone。
 
 ```bash
 sudo ./build-iso.sh
 # 生成 out-iso/archinstall-*.iso
 ```
 
-脚本会自动安装 `archiso`（如未安装）、把当前项目打包进 `/root/ArchInstall`、安装 `python` / `git` / `reflector` / `gptfdisk` 等依赖，并配置 tty1 登录后自动启动 ArchInstall。之后只需启动生成的 ISO，无需再手动 reflector / pacman -Sy / git clone。
+- 每次构建都会打包本机当前项目代码；修改代码后重新执行 `build-iso.sh` 即可
+- 建议构建前先更新宿主：`sudo pacman -Syu`
+- 构建约需 3～10 分钟，ISO 大小约 1.4～1.7 GiB
+- 生成的 ISO 把项目内置在 `/root/ArchInstall`，自动安装 `python` / `git` / `reflector` / `gptfdisk` 等依赖，并配置 `tty1` 登录后自动启动 ArchInstall
+- 启动 ISO 后会直接进入 ArchInstall；若不慎退出到 shell，运行 `archinstall` 可重新进入
 
-启动后如果退出安装器，也可以在 shell 中直接运行：
-
-```bash
-archinstall
-```
-
-### 手动运行 / Manual
+### 其他方式：手动运行 / Alternative: Manual
 
 ```bash
 # 在 Arch Linux 安装 ISO 环境中：
