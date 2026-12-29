@@ -80,6 +80,7 @@ class InstallState:
     bootloader = ""
     mode = ""                 # clean / reinstall
     home_num = ""
+    kernels = ["linux-zen", "linux-lts"]
 
     swap_gb = 0.0
     boot_gb = 1.0

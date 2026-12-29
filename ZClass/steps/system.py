@@ -45,6 +45,76 @@ def _uuid(dev, tag="UUID"):
 
 
 class SystemSteps:
+    KERNEL_OPTIONS = [
+        ("linux", "Mainline kernel"),
+        ("linux-zen", "Zen kernel"),
+        ("linux-lts", "LTS kernel"),
+        ("linux-hardened", "Hardened kernel"),
+    ]
+
+    @staticmethod
+    def select_kernels():
+        st = InstallState
+        current = list(st.kernels or ("linux-zen", "linux-lts"))
+        preselected = {i for i, (name, _desc) in enumerate(SystemSteps.KERNEL_OPTIONS)
+                       if name in current}
+        result = Picker.choose(
+            "Select kernel(s) to install", SystemSteps.KERNEL_OPTIONS,
+            subtitle="Space toggle · Enter confirm · at least one kernel",
+            multi=True, preselected=preselected)
+        if not isinstance(result, list):
+            return CANCELLED
+        chosen = [SystemSteps.KERNEL_OPTIONS[i][0] for i in result]
+        if not chosen:
+            return CANCELLED
+        st.kernels = chosen
+        Status.set(f"✅ Kernels selected: {', '.join(chosen)}")
+        return True
+
+    @staticmethod
+    def _kernel_list():
+        kernels = []
+        boot = MNT + "/boot"
+        if os.path.isdir(boot):
+            for name in os.listdir(boot):
+                if name.startswith("vmlinuz-linux"):
+                    kernels.append(name[len("vmlinuz-"):])
+        if not kernels:
+            kernels = list(InstallState.kernels or ("linux-zen", "linux-lts"))
+        order = {"linux-zen": 0, "linux-lts": 1, "linux": 2}
+        kernels.sort(key=lambda k: (order.get(k, 99), k))
+        return kernels
+
+    @staticmethod
+    def _entry_name(kernel):
+        if kernel == "linux-zen":
+            return "arch-zen"
+        if kernel == "linux-lts":
+            return "arch-lts"
+        if kernel == "linux":
+            return "arch"
+        return "arch-" + kernel.removeprefix("linux-")
+
+    @classmethod
+    def _verify_boot_files(cls):
+        kernels = cls._kernel_list()
+        if not kernels:
+            return False, "no kernels found in /boot"
+        missing = []
+        for kernel in kernels:
+            for name in (f"vmlinuz-{kernel}", f"initramfs-{kernel}.img"):
+                if not os.path.exists(f"{MNT}/boot/{name}"):
+                    missing.append(name)
+        if missing:
+            return False, "missing: " + ", ".join(missing)
+        for kernel in kernels:
+            image = f"/boot/initramfs-{kernel}.img"
+            if not Shell.ok(
+                    f"arch-chroot {_q(MNT)} lsinitcpio {_q(image)} 2>/dev/null "
+                    "| grep -q btrfs"):
+                return False, f"initramfs-{kernel}.img lacks btrfs module"
+        return True
+
     @staticmethod
     def base_install():
         st = InstallState
@@ -56,8 +126,12 @@ class SystemSteps:
 
         bootloader = st.bootloader
         firmware = st.firmware
-        pkg_base = ("base base-devel linux-zen linux-zen-headers linux-lts "
-                    "linux-firmware dosfstools btrfs-progs")
+        kernels = list(st.kernels or ("linux-zen", "linux-lts"))
+        kernel_packages = []
+        for kernel in kernels:
+            kernel_packages.extend([kernel, f"{kernel}-headers"])
+        pkg_base = ("base base-devel " + " ".join(kernel_packages) +
+                    " linux-firmware dosfstools btrfs-progs")
         pkg_extra = ("networkmanager bluez bluez-utils cups cups-filters cups-pk-helper "
                      "ghostscript pipewire pipewire-pulse wireplumber alsa-utils")
         if bootloader == "grub":
@@ -147,17 +221,7 @@ class SystemSteps:
             return Shell.quiet(f"arch-chroot {_q(MNT)} mkinitcpio -P")
 
         def verify_boot_files():
-            files = ("/boot/vmlinuz-linux-zen", "/boot/initramfs-linux-zen.img",
-                     "/boot/vmlinuz-linux-lts", "/boot/initramfs-linux-lts.img")
-            missing = [name for name in files if not os.path.exists(MNT + name)]
-            if missing:
-                return False, "missing: " + ", ".join(os.path.basename(p) for p in missing)
-            for name in ("/boot/initramfs-linux-zen.img", "/boot/initramfs-linux-lts.img"):
-                if not Shell.ok(
-                        f"arch-chroot {_q(MNT)} lsinitcpio {_q(name)} 2>/dev/null "
-                        "| grep -q btrfs"):
-                    return False, f"{os.path.basename(name)} lacks btrfs module"
-            return True
+            return SystemSteps._verify_boot_files()
 
         ok = TaskView.run("System Setup · Install Base System", [
             ("Write domestic mirrors (12)", write_mirrors),
@@ -215,32 +279,34 @@ class SystemSteps:
 
         if st.bootloader == "systemd-boot":
             def write_entries():
+                kernels = SystemSteps._kernel_list()
+                if not kernels:
+                    return False, "no kernels found in /boot"
                 try:
                     entries = MNT + "/boot/loader/entries"
                     options = (f"root=UUID={root_uuid} rw "
                                "rootfstype=btrfs rootflags=subvol=@")
-                    Shell.write_file(
-                        entries + "/arch-zen.conf",
-                        "title   Arch Linux (Zen)\n"
-                        "linux   /vmlinuz-linux-zen\n"
-                        "initrd  /initramfs-linux-zen.img\n"
-                        f"options {options}\n")
-                    Shell.write_file(
-                        entries + "/arch-lts.conf",
-                        "title   Arch Linux (LTS)\n"
-                        "linux   /vmlinuz-linux-lts\n"
-                        "initrd  /initramfs-linux-lts.img\n"
-                        f"options {options}\n")
+                    default_entry = ""
+                    for kernel in kernels:
+                        filename = SystemSteps._entry_name(kernel) + ".conf"
+                        Shell.write_file(
+                            os.path.join(entries, filename),
+                            f"title   Arch Linux ({kernel})\n"
+                            f"linux   /vmlinuz-{kernel}\n"
+                            f"initrd  /initramfs-{kernel}.img\n"
+                            f"options {options}\n")
+                        if not default_entry:
+                            default_entry = filename
                     Shell.write_file(
                         MNT + "/boot/loader/loader.conf",
-                        "default arch-zen.conf\ntimeout 5\n")
+                        f"default {default_entry}\ntimeout 5\n")
                     return True
                 except OSError as exc:
                     return False, str(exc)[:60]
 
             ok = TaskView.run("System Setup · Install systemd-boot", [
                 ("bootctl install", lambda: Shell.quiet(f"arch-chroot {_q(MNT)} bootctl install")),
-                ("Write loader entries (Zen default, LTS fallback)", write_entries),
+                ("Write loader entries (Zen/LTS/custom kernels)", write_entries),
             ])
             Status.set("✅ systemd-boot installed" if ok
                        else "❌ systemd-boot installation failed")
@@ -309,17 +375,7 @@ class SystemSteps:
             return configure_mkinitcpio_btrfs(MNT)
 
         def verify_boot_files():
-            files = ("/boot/vmlinuz-linux-zen", "/boot/initramfs-linux-zen.img",
-                     "/boot/vmlinuz-linux-lts", "/boot/initramfs-linux-lts.img")
-            missing = [name for name in files if not os.path.exists(MNT + name)]
-            if missing:
-                return False, "missing: " + ", ".join(os.path.basename(p) for p in missing)
-            for name in ("/boot/initramfs-linux-zen.img", "/boot/initramfs-linux-lts.img"):
-                if not Shell.ok(
-                        f"arch-chroot {_q(MNT)} lsinitcpio {_q(name)} 2>/dev/null "
-                        "| grep -q btrfs"):
-                    return False, f"{os.path.basename(name)} lacks btrfs module"
-            return True
+            return SystemSteps._verify_boot_files()
 
         ok = TaskView.run("System Setup · Enable Services", [
             ("Enable NetworkManager",
@@ -342,4 +398,65 @@ class SystemSteps:
         ])
         Status.set("✅ Services enabled, initramfs rebuilt" if ok
                    else "❌ Service configuration failed")
+        return ok
+
+    @staticmethod
+    def health_check():
+        if not Shell.ok(f"mountpoint -q {_q(MNT)}"):
+            return fail("Prerequisite", [
+                f"{MNT} is not mounted — complete 'Install & Partition' first"])
+
+        def check_mounts():
+            if not Shell.ok(f"mountpoint -q {_q(MNT + '/boot')}"):
+                return False, f"{MNT}/boot is not mounted"
+            return True
+
+        def check_fstab():
+            content = Shell.read_file(MNT + "/etc/fstab")
+            if not content:
+                return False, "/etc/fstab is missing or empty"
+            for item in ("subvol=@", "subvol=@home"):
+                if item not in content:
+                    return False, f"fstab missing {item}"
+            root_dev = InstallState.root_part
+            if not root_dev or not Shell.ok(f"test -b {_q(root_dev)}"):
+                source = Shell.capture(
+                    f"findmnt -no SOURCE --target {_q(MNT)} 2>/dev/null").strip()
+                root_dev = source.split("[")[0] if source else ""
+            root_uuid = _uuid(root_dev) if root_dev else ""
+            if root_uuid and f"UUID={root_uuid}" not in content:
+                return False, "fstab root UUID does not match mounted root"
+            return True
+
+        def check_kernels_and_initramfs():
+            return SystemSteps._verify_boot_files()
+
+        def check_bootloader():
+            entries = MNT + "/boot/loader/entries"
+            if os.path.isdir(entries):
+                confs = [name for name in os.listdir(entries) if name.endswith(".conf")]
+                if confs:
+                    for name in sorted(confs):
+                        content = Shell.read_file(os.path.join(entries, name))
+                        if "root=" not in content or "subvol=@" not in content:
+                            return False, f"invalid loader entry: {name}"
+                    return True
+            grub_cfg = MNT + "/boot/grub/grub.cfg"
+            if os.path.exists(grub_cfg):
+                content = Shell.read_file(grub_cfg)
+                if "root=" not in content:
+                    return False, "grub.cfg missing root= kernel option"
+                if "subvol=@" not in content:
+                    return False, "grub.cfg missing rootflags=subvol=@"
+                return True
+            return False, "no bootloader configuration found"
+
+        ok = TaskView.run("System Setup · Post-Install Health Check", [
+            ("Check /mnt and /mnt/boot mounts", check_mounts),
+            ("Check fstab (UUID + btrfs subvolumes)", check_fstab),
+            ("Check kernel, initramfs and btrfs module", check_kernels_and_initramfs),
+            ("Check bootloader configuration", check_bootloader),
+        ])
+        Status.set("✅ Post-install health check passed" if ok
+                   else "❌ Post-install health check found problems")
         return ok

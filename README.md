@@ -68,8 +68,8 @@ python3 archinstall.py
 > - 破坏性操作默认选中「否 / No」，需要明确选择「是 / Yes」才会继续。
 >   Destructive operations default to **No** and require explicitly choosing **Yes**.
 
-建议按分类顺序执行：**磁盘安装 → 系统配置 → 用户设置**；遇到引导问题时可使用 **辅助工具** 中的自动修复，需要更新脚本本体时，可使用 **更新 ArchInstall** 分类。
-Suggested order: **Disk Setup → System Setup → User Settings**; use **Auxiliary Tools** to repair boot or change passwords, and **Update ArchInstall** to update the script itself.
+建议按分类顺序执行：**磁盘安装 → 系统配置 → 用户设置**；遇到引导问题时可使用 **急救箱** 中的自动修复，需要更新脚本本体时，可使用 **更新 ArchInstall** 分类。
+Suggested order: **Disk Setup → System Setup → User Settings**; use **Rescue Kit** to repair boot or change passwords, and **Update ArchInstall** to update the script itself.
 
 ---
 
@@ -136,7 +136,13 @@ Suggested order: **Disk Setup → System Setup → User Settings**; use **Auxili
 > 对应 `archinstall.py` 主菜单「系统配置 / System Setup」分类；实现见 [`ZClass/steps/system.py`](ZClass/steps/system.py)。
 > Maps to the "System Setup" category in the main menu; implementation in [`ZClass/steps/system.py`](ZClass/steps/system.py).
 
-#### Step 1: 安装基础系统 / Install Base System (Timezone, Locale)
+#### Step 1: 选择安装内核 / Select Kernel(s)
+
+| 操作 / Action | 说明 / Description |
+| --- | --- |
+| 🧠 多选内核 / Multi-select kernels | 可选 `linux`、`linux-zen`、`linux-lts`、`linux-hardened`，默认预选 `linux-zen` + `linux-lts`，至少选一个 |
+
+#### Step 2: 安装基础系统 / Install Base System (Timezone, Locale)
 
 | 操作 / Action | 说明 / Description |
 | --- | --- |
@@ -150,7 +156,7 @@ Suggested order: **Disk Setup → System Setup → User Settings**; use **Auxili
 
 **安装的软件包 / Packages**
 
-- **基础系统**: `base`, `base-devel`, `linux-zen`, `linux-zen-headers`, `linux-lts`, `linux-firmware`
+- **基础系统**: `base`, `base-devel`, `linux-firmware`, 以及所选内核及其 headers（默认 `linux-zen` + `linux-lts`）
 - **文件系统工具**: `dosfstools`, `btrfs-progs`
 - **网络与蓝牙**: `networkmanager`, `bluez`, `bluez-utils`
 - **打印**: `cups`, `cups-filters`, `cups-pk-helper`, `ghostscript`
@@ -176,20 +182,20 @@ Suggested order: **Disk Setup → System Setup → User Settings**; use **Auxili
 
 `pacstrap` 失败时任务面板停在该步骤并给出原因，可返回菜单重试。
 
-#### Step 2: 配置主机名 / Configure Hostname
+#### Step 3: 配置主机名 / Configure Hostname
 
 | 操作 / Action | 说明 / Description |
 | --- | --- |
 | 🏷️ 设置主机名 / Set hostname | 默认 `archlinux`，可自定义；写入 `/mnt/etc/hostname` 与 `/mnt/etc/hosts` |
 
-#### Step 3: 安装引导加载程序 / Install Bootloader
+#### Step 4: 安装引导加载程序 / Install Bootloader
 
 | 操作 / Action | 说明 / Description |
 | --- | --- |
-| 🚀 systemd-boot | `bootctl install`，写入 Zen 默认、LTS 备用的启动项（含 `root=UUID=... rootfstype=btrfs rootflags=subvol=@`）与 `loader.conf` |
+| 🚀 systemd-boot | `bootctl install`，根据已选/已安装内核写入启动项（含 `root=UUID=... rootfstype=btrfs rootflags=subvol=@`）与 `loader.conf` |
 | 🚀 GRUB | UEFI：`grub-install --target=x86_64-efi`；BIOS：`grub-install --target=i386-pc`；写入 `GRUB_CMDLINE_LINUX="rootfstype=btrfs rootflags=subvol=@"` 后执行 `grub-mkconfig` 并校验 `root=` |
 
-#### Step 4: 启用系统服务 / Enable Services (initramfs + sudo)
+#### Step 5: 启用系统服务 / Enable Services (initramfs + sudo)
 
 | 操作 / Action | 说明 / Description |
 | --- | --- |
@@ -197,6 +203,15 @@ Suggested order: **Disk Setup → System Setup → User Settings**; use **Auxili
 | 🔊 音频服务 / Audio | `systemctl --global enable pipewire pipewire-pulse wireplumber` |
 | 🧩 mkinitcpio | 将 `btrfs` 写入 `MODULES=(btrfs)`（保留已有模块、清理重复行），执行 `mkinitcpio -P` 重建全部 initramfs，并校验内核文件与 initramfs 中的 btrfs 模块 |
 | 🔓 sudo | 为 `wheel` 组启用 sudo |
+
+#### Step 6: 安装后健康检查 / Post-Install Health Check
+
+| 操作 / Action | 说明 / Description |
+| --- | --- |
+| ✅ 检查挂载 / Check mounts | 确认 `/mnt` 与 `/mnt/boot` 均已挂载 |
+| 🧾 检查 fstab | 确认包含 `subvol=@` / `subvol=@home`，且 root UUID 与当前挂载分区一致 |
+| 🧩 检查内核和 initramfs | 确认所选内核的 `vmlinuz-*` / `initramfs-*.img` 存在且 initramfs 含 btrfs 模块 |
+| 🚀 检查引导配置 | 检查 systemd-boot `loader/entries` 或 `grub.cfg` 包含 `root=` 与 `subvol=@` |
 
 ### 👤 用户设置 / User Settings
 
@@ -217,10 +232,10 @@ Suggested order: **Disk Setup → System Setup → User Settings**; use **Auxili
 | ✅ 完成提示 / Completion | 显示安装完成信息与分区摘要 |
 | 🔄 重启 / Reboot | 可选择立即重启（3 秒后 `reboot`）或稍后手动重启 |
 
-### 🛠️ 辅助工具 / Auxiliary Tools
+### 🧰 急救箱 / Rescue Kit
 
-> 对应 `archinstall.py` 主菜单「辅助工具 / Auxiliary Tools」分类；实现见 [`ZClass/steps/auxiliary.py`](ZClass/steps/auxiliary.py)。用于修复已安装的系统，运行于 Live ISO 环境，目标系统位于 `/mnt`。如果 `/mnt` 未挂载，会优先按 `ROOT` / `EFI` 标签自动挂载，否则让你选择对应分区。
-> Maps to the "Auxiliary Tools" category in the main menu; implementation in [`ZClass/steps/auxiliary.py`](ZClass/steps/auxiliary.py). Operates on the installed system at `/mnt`; auto-mounts `ROOT` / `EFI` by label or asks you to choose.
+> 对应 `archinstall.py` 主菜单「急救箱 / Rescue Kit」分类；实现见 [`ZClass/steps/auxiliary.py`](ZClass/steps/auxiliary.py)。用于修复已安装的系统，运行于 Live ISO 环境，目标系统位于 `/mnt`。如果 `/mnt` 未挂载，会优先按 `ROOT` / `EFI` 标签自动挂载，否则让你选择对应分区。
+> Maps to the "Rescue Kit" category in the main menu; implementation in [`ZClass/steps/auxiliary.py`](ZClass/steps/auxiliary.py). Operates on the installed system at `/mnt`; auto-mounts `ROOT` / `EFI` by label or asks you to choose.
 
 #### Step 1: 引导自动修复 / Auto Repair Boot (initramfs + bootloader)
 
@@ -232,7 +247,50 @@ Suggested order: **Disk Setup → System Setup → User Settings**; use **Auxili
 | 🚀 修复 systemd-boot | 自动检测或让你选择；执行 `bootctl install/update`，重建 `loader/entries`（`root=UUID=... rootfstype=btrfs rootflags=subvol=@`）并校验 |
 | 🚀 修复 GRUB | 自动检测或让你选择；写入 `GRUB_CMDLINE_LINUX="rootfstype=btrfs rootflags=subvol=@"`，执行 `grub-install`、`grub-mkconfig` 并校验 `grub.cfg` |
 
-#### Step 2: 修改密码 / Change Password
+#### Step 2: 重建 initramfs / Rebuild Initramfs
+
+| 操作 / Action | 说明 / Description |
+| --- | --- |
+| 🧩 配置 mkinitcpio / Configure mkinitcpio | 确保 `MODULES` 包含 `btrfs`，保留已有模块 |
+| 🔄 重建 initramfs / Regenerate initramfs | 在目标系统执行 `mkinitcpio -P`，不处理引导程序配置 |
+| ✅ 校验 / Verify | 检查 `vmlinuz-*` / `initramfs-*.img` 存在且 initramfs 包含 btrfs 模块 |
+
+#### Step 3: 重新安装引导程序 / Reinstall Bootloader (systemd-boot / GRUB)
+
+| 操作 / Action | 说明 / Description |
+| --- | --- |
+| 🚀 选择引导程序 / Select bootloader | 选择要重新安装的 `systemd-boot` 或 `GRUB`（默认根据当前配置预选） |
+| 🔧 确保引导包 / Ensure packages | 必要时安装 `grub`、`efibootmgr` |
+| 🚀 安装并重建配置 / Install & rebuild config | 重建 systemd-boot entries 或写入 GRUB cmdline 后执行 `grub-install` + `grub-mkconfig`，并校验 |
+
+#### Step 4: 修复 fstab / Fix fstab
+
+| 操作 / Action | 说明 / Description |
+| --- | --- |
+| 💾 自动识别分区 / Detect partitions | 根据当前挂载或 `HOME` / `SWAP` 标签识别 root/home/boot/swap 分区 |
+| 🧾 生成 fstab / Generate fstab | 备份原 `/etc/fstab` 为 `fstab.bak`，重新写入 UUID + btrfs `subvol=@` / `subvol=@home` 配置并校验 |
+
+#### Step 5: 恢复 fstab 备份 / Restore fstab Backup
+
+| 操作 / Action | 说明 / Description |
+| --- | --- |
+| ♻️ 恢复配置 / Restore | 二次确认后使用 `/mnt/etc/fstab.bak` 覆盖 `/mnt/etc/fstab`，并校验包含 `UUID=` |
+
+#### Step 6: 解锁用户 / Unlock User (faillock / shadow)
+
+| 操作 / Action | 说明 / Description |
+| --- | --- |
+| 👤 选择用户 / Select user | 列出 `root` 与目标系统中的普通用户 |
+| 🔓 解锁 / Unlock | 执行 `faillock --user <user> --reset`；如果 shadow 中账号以 `!` 锁定，则执行 `usermod -U` |
+
+#### Step 7: 加入 wheel 组 / Add User to Wheel Group
+
+| 操作 / Action | 说明 / Description |
+| --- | --- |
+| 👤 选择用户 / Select user | 选择目标系统中的普通用户 |
+| 🔓 加入 wheel 组 / Add to wheel | 确保 `wheel` 组存在，执行 `usermod -aG wheel <user>`，启用 wheel sudo 规则并校验组成员关系 |
+
+#### Step 8: 修改密码 / Change Password
 
 | 操作 / Action | 说明 / Description |
 | --- | --- |
