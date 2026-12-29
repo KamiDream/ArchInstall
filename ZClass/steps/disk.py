@@ -25,7 +25,6 @@ class DiskSteps:
     _last_disk_idx = 0
     _last_bootloader_idx = 0
     _last_mode_idx = 0
-    _last_split_idx = 0
 
     @staticmethod
     def _progress(total_gib, used_gib):
@@ -244,129 +243,64 @@ class DiskSteps:
             disk_gib = int(out.strip()) / 1073741824
             usable_gib = max(0.0, disk_gib - PARTITION_RESERVE_GIB)
 
-            split_rows = [
-                ("Auto 2:7 ratio", "root:home = 2:7 (default)"),
-                ("Semi-manual", "Specify root and swap; home takes the rest"),
-                ("Fully manual", "Specify boot, root, home and swap sizes"),
-            ]
-            sidx = Picker.choose("Partition sizing", split_rows,
-                                 initial=min(cls._last_split_idx, 2),
-                                 subtitle=f"Disk size: {format_size(disk_gib)} · usable: {format_size(usable_gib)}")
-            if not isinstance(sidx, int):
-                return CANCELLED
-            cls._last_split_idx = sidx
-            split = sidx + 1  # 1=auto, 2=semi, 3=manual
-
             boot_gb = 1.0
-            swap_gb = 0.0
-            root_gb = 0.0
-            home_gb = 0.0
-            remain = 0.0
-
-            if split == 1:
-                swap_gb = cls._ask_swap(total_gib=disk_gib,
-                                        used_parts=[("Boot", boot_gb)])
-                if swap_gb is None:
-                    return CANCELLED
-                st.swap_gb = swap_gb
-                remain = usable_gib - boot_gb - swap_gb
-                if remain <= 1:
-                    return fail("Insufficient Disk Space", [
-                        f"Total: {format_size(disk_gib)}, remaining: {format_size(remain)}"])
-                root_gb = remain * 2 / 9
-                home_gb = remain * 7 / 9
-            elif split == 2:
-                root_gb = None
-                swap_gb = None
-                step = 0
-                while step < 2:
-                    if step == 0:
-                        root_max = usable_gib - boot_gb
-                        default = root_gb if root_gb is not None and 0 < root_gb < root_max else None
-                        value = cls._ask_number(
-                            "Root partition size (MiB/GiB/TiB)", default, lo=0, hi=root_max,
-                            subtitle=(f"Step 1/2 · {cls._parts_summary(disk_gib, [('Boot', boot_gb)])}"))
-                        if value is None:
-                            return CANCELLED
-                        root_gb = value
+            root_gb = None
+            home_gb = None
+            swap_gb = None
+            step = 0
+            while step < 4:
+                if step == 0:
+                    value = cls._ask_number(
+                        "Boot partition size (MiB/GiB/TiB)", boot_gb,
+                        lo=0.5, lo_inclusive=True, hi=usable_gib,
+                        subtitle=(f"Step 1/4 · {cls._parts_summary(disk_gib, [])} "
+                                  "· min 512 MiB"))
+                    if value is None:
+                        return CANCELLED
+                    boot_gb = value
+                    step = 1
+                elif step == 1:
+                    remain1 = usable_gib - boot_gb
+                    default = root_gb if root_gb is not None and 0 < root_gb < remain1 else None
+                    value = cls._ask_number(
+                        "Root partition size (MiB/GiB/TiB)", default,
+                        lo=0, hi=remain1, back=True,
+                        subtitle=(f"Step 2/4 · {cls._parts_summary(disk_gib, [('Boot', boot_gb)])}"))
+                    if value is None:
+                        step = 0
+                        continue
+                    root_gb = value
+                    step = 2
+                elif step == 2:
+                    remain2 = usable_gib - boot_gb - root_gb
+                    default = home_gb if home_gb is not None and 0 < home_gb < remain2 else None
+                    value = cls._ask_number(
+                        "Home partition size (MiB/GiB/TiB)", default,
+                        lo=0, hi=remain2, back=True,
+                        subtitle=(f"Step 3/4 · {cls._parts_summary(disk_gib, [('Boot', boot_gb), ('Root', root_gb)])}"))
+                    if value is None:
                         step = 1
+                        continue
+                    home_gb = value
+                    step = 3
+                else:
+                    remain3 = usable_gib - boot_gb - root_gb - home_gb
+                    if swap_gb is not None and 0 <= swap_gb <= remain3:
+                        default_swap = swap_gb
                     else:
-                        after_root = usable_gib - boot_gb - root_gb
-                        if swap_gb is not None and 0 <= swap_gb < after_root:
-                            default_swap = swap_gb
-                        else:
-                            default_swap = min(1.0, after_root / 2)
-                        value = cls._ask_swap(
-                            total_gib=disk_gib,
-                            used_parts=[("Boot", boot_gb), ("Root", root_gb)],
-                            step_prefix="Step 2/2 · ", hi=after_root,
-                            hi_inclusive=False, default=default_swap, back=True)
-                        if value is None:
-                            step = 0
-                            continue
-                        swap_gb = value
-                        home_gb = after_root - swap_gb
-                        st.swap_gb = swap_gb
+                        default_swap = min(1.0, remain3)
+                    value = cls._ask_swap(
+                        total_gib=disk_gib,
+                        used_parts=[("Boot", boot_gb), ("Root", root_gb),
+                                    ("Home", home_gb)],
+                        step_prefix="Step 4/4 · ", hi=remain3, hi_inclusive=True,
+                        default=default_swap, back=True)
+                    if value is None:
                         step = 2
-            else:
-                boot_gb = 1.0
-                root_gb = None
-                home_gb = None
-                swap_gb = None
-                step = 0
-                while step < 4:
-                    if step == 0:
-                        value = cls._ask_number(
-                            "Boot partition size (MiB/GiB/TiB)", boot_gb,
-                            lo=0.5, lo_inclusive=True, hi=usable_gib,
-                            subtitle=(f"Step 1/4 · {cls._parts_summary(disk_gib, [])} "
-                                      "· min 512 MiB"))
-                        if value is None:
-                            return CANCELLED
-                        boot_gb = value
-                        step = 1
-                    elif step == 1:
-                        remain1 = usable_gib - boot_gb
-                        default = root_gb if root_gb is not None and 0 < root_gb < remain1 else None
-                        value = cls._ask_number(
-                            "Root partition size (MiB/GiB/TiB)", default,
-                            lo=0, hi=remain1, back=True,
-                            subtitle=(f"Step 2/4 · {cls._parts_summary(disk_gib, [('Boot', boot_gb)])}"))
-                        if value is None:
-                            step = 0
-                            continue
-                        root_gb = value
-                        step = 2
-                    elif step == 2:
-                        remain2 = usable_gib - boot_gb - root_gb
-                        default = home_gb if home_gb is not None and 0 < home_gb < remain2 else None
-                        value = cls._ask_number(
-                            "Home partition size (MiB/GiB/TiB)", default,
-                            lo=0, hi=remain2, back=True,
-                            subtitle=(f"Step 3/4 · {cls._parts_summary(disk_gib, [('Boot', boot_gb), ('Root', root_gb)])}"))
-                        if value is None:
-                            step = 1
-                            continue
-                        home_gb = value
-                        step = 3
-                    else:
-                        remain3 = usable_gib - boot_gb - root_gb - home_gb
-                        if swap_gb is not None and 0 <= swap_gb <= remain3:
-                            default_swap = swap_gb
-                        else:
-                            default_swap = min(1.0, remain3)
-                        value = cls._ask_swap(
-                            total_gib=disk_gib,
-                            used_parts=[("Boot", boot_gb), ("Root", root_gb),
-                                        ("Home", home_gb)],
-                            step_prefix="Step 4/4 · ", hi=remain3, hi_inclusive=True,
-                            default=default_swap, back=True)
-                        if value is None:
-                            step = 2
-                            continue
-                        swap_gb = value
-                        st.swap_gb = swap_gb
-                        step = 4
+                        continue
+                    swap_gb = value
+                    st.swap_gb = swap_gb
+                    step = 4
 
             st.root_gb = root_gb
             st.home_gb = home_gb
@@ -459,29 +393,18 @@ class DiskSteps:
                             f"Available before /home: {format_size(avail_gib)}"])
                     step = 1
                 else:
-                    root_rows = [
-                        (f"Use all available: {format_size(max_root)}", "default"),
-                        ("Manual", "Specify root size"),
-                    ]
                     parts_summary = cls._parts_summary(
                         avail_gib, [("Boot", boot_gb), ("Swap", swap_gb)])
-                    ridx = Picker.choose(
-                        "Root size (home is preserved)", root_rows, initial=0,
+                    default_root = (root_gb if root_gb is not None and 0 < root_gb <= max_root
+                                    else max_root)
+                    value = cls._ask_number(
+                        "Root partition size (MiB/GiB/TiB)", default_root,
+                        lo=0, hi=max_root, hi_inclusive=True, back=True,
                         subtitle=f"Step 2/2 · {parts_summary}")
-                    if not isinstance(ridx, int):
+                    if value is None:
                         step = 0
                         continue
-                    if ridx == 1:
-                        default_root = root_gb if root_gb is not None and 0 < root_gb <= max_root else max_root
-                        value = cls._ask_number(
-                            "Root partition size (MiB/GiB/TiB)", default_root,
-                            lo=0, hi=max_root, hi_inclusive=True, back=True,
-                            subtitle=f"Step 2/2 · {parts_summary}")
-                        if value is None:
-                            continue
-                        root_gb = value
-                    else:
-                        root_gb = max_root
+                    root_gb = value
                     if root_gb < MIN_ROOT:
                         return fail("Root Partition Too Small", [
                             f"Root: {format_size(root_gb)} < minimum {format_size(MIN_ROOT)}",

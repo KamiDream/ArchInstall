@@ -115,7 +115,7 @@ Suggested order: **Disk Setup → System Setup → User Settings**; use **Auxili
 | 🧭 选择安装模式 / Select mode | **Clean Install**：擦除整块磁盘，全新安装；**Reinstall**：保留现有 `/home`，仅重建 boot/swap/root |
 | ✅ 破坏性操作确认 / Confirmation | 默认「否 / No」，需明确确认 |
 | 🧱 GPT 分区表 / GPT table | 非 GPT 时使用 `parted -s <disk> mklabel gpt` 创建 |
-| 📐 分区策略 / Sizing | Clean：自动 2:7 比例（默认）/ 半手动（依次指定 root 与 swap，home 占剩余）/ 全手动（依次指定 boot、root、home、swap）；Reinstall：使用全部可用空间或手动指定 root；所有大小均支持自定义单位 |
+| 📐 分区策略 / Sizing | Clean：直接进入手动分区，依次指定 boot、root、home、swap；Reinstall：直接手动指定 swap 与 root（默认预填最大可用 root）；所有大小均支持自定义单位 |
 | 💿 分区创建 / Partitioning | `sgdisk` 创建 EFI/BIOS_BOOT、boot、root、home、swap（swap 设为 0 可跳过），并显示分区布局表 |
 | 🧪 格式化与子卷 / Format & subvolumes | 并行格式化 boot(FAT32)、root(btrfs)、home(btrfs)、swap，并行创建 `@` / `@home` 子卷 |
 | 📂 挂载 / Mount | 挂载 `@` 到 `/mnt`、boot 到 `/mnt/boot`、`@home` 到 `/mnt/home`（探测不到 `@home` 时直接挂载），并启用 swap |
